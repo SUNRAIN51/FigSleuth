@@ -332,6 +332,7 @@ def _collect_pdf_page_previews(
                         ),
                         "uri": _pdf_jump_uri(src_path, page_num, report_dir=report_dir),
                         "path": resolved_str,
+                        "page_num": page_num,
                     }
                 except Exception:
                     continue
@@ -465,23 +466,34 @@ def _render_pdf_figure_box(
     """Wrap a PDF page image + vector SVG overlay into a clickable zoomable figure."""
     page_key = str(meta["key"])
     rx0, ry0, rw, rh = meta["rect"]  # type: ignore[misc]
-    uri = meta.get("uri")
     pdf_path = str(meta.get("path") or "")
-    jump_html = (
-        f' <a class="pdf-jump" href="{html.escape(str(uri))}" target="_blank" '
-        f'onclick="event.stopPropagation()" data-i18n="open_pdf_short" '
-        f'title="Open local PDF file in browser (works when opened from disk)">Open PDF &#8599;</a>'
-        if uri
+    page_num = int(meta.get("page_num", 1))
+    copy_btn_html = (
+        f' <button type="button" class="pdf-jump" '
+        f'data-copy-path="{html.escape(pdf_path)}" data-copy-page="{page_num}" '
+        f'onclick="event.stopPropagation(); copyPdfPath(this.dataset.copyPath, this.dataset.copyPage, this)" '
+        f'data-i18n="btn_copy_pdf_path" '
+        f'title="Copy local PDF file path to clipboard (browsers block direct file:// links)">'
+        f'&#128203; Copy PDF Path</button>'
+        if pdf_path
         else ""
+    )
+    zoom_btn_html = (
+        ' <button type="button" class="pdf-jump" '
+        'onclick="event.stopPropagation(); openPdfLightbox(this.closest(\'.pdf-page-card\').querySelector(\'.pdf-canvas-box\'))" '
+        'data-i18n="btn_fullscreen_pdf" '
+        'title="Open full-screen zoomable PDF page viewer">'
+        '&#128269; Full-Screen</button>'
     )
     return (
         f'<figure class="pdf-page-card">'
-        f'<figcaption class="pdf-page-cap"><span>{title_html}</span>{jump_html}</figcaption>'
+        f'<figcaption class="pdf-page-cap"><span>{title_html}</span>'
+        f'<span class="pdf-cap-actions">{zoom_btn_html}{copy_btn_html}</span></figcaption>'
         f'<div class="pdf-canvas-box" data-role="{html.escape(role_tag)}" '
         f'style="aspect-ratio:{rw:.2f}/{rh:.2f};" '
         f'data-zoom-title="{html.escape(zoom_title)}" '
-        f'data-pdf-uri="{html.escape(str(uri) if uri else "")}" '
         f'data-pdf-path="{html.escape(pdf_path)}" '
+        f'data-pdf-page="{page_num}" '
         f'onclick="openPdfLightbox(this)" title="Click to zoom full PDF page">'
         f'<img class="pdf-page-img" data-pdf-key="{html.escape(page_key)}" alt="{html.escape(zoom_title)}" />'
         f"{svg_overlay}"
@@ -1021,6 +1033,9 @@ def export_html_report(
   .pdf-dual-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }}
   .pdf-page-card {{ margin: 0; background: #0a0f1d; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }}
   .pdf-page-cap {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.81rem; color: var(--text); margin-bottom: 8px; font-weight: 600; }}
+  .pdf-cap-actions {{ display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
+  .fs-toast {{ position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 16px); z-index: 1300; background: rgba(15, 23, 42, 0.96); color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.6); box-shadow: 0 12px 32px rgba(2, 6, 23, 0.7); padding: 10px 16px; border-radius: 10px; font-size: 0.83rem; opacity: 0; pointer-events: none; transition: opacity 0.16s ease, transform 0.16s ease; max-width: 90vw; text-align: center; }}
+  .fs-toast.show {{ opacity: 1; transform: translate(-50%, 0); }}
   .pdf-canvas-box {{ position: relative; width: 100%; background: #fff; border-radius: 6px; overflow: hidden; cursor: zoom-in; border: 1px solid #334155; }}
   .pdf-canvas-box:hover {{ border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }}
   .pdf-page-img {{ display: block; width: 100%; height: 100%; object-fit: fill; }}
@@ -1101,6 +1116,7 @@ def export_html_report(
 </div>
 
 <div class="fs-tooltip" id="fs-tooltip" role="tooltip" aria-hidden="true"></div>
+<div class="fs-toast" id="fs-toast" role="status" aria-live="polite"></div>
 
 <div class="pdf-lightbox" id="pdf-lightbox" onclick="if (event.target === this) closePdfLightbox()">
   <div class="pdf-lb-bar">
@@ -1108,7 +1124,7 @@ def export_html_report(
     <div class="pdf-lb-actions">
       <button class="btn" id="pdf-lb-zoom-btn" data-i18n="lb_zoom" onclick="toggleLightboxZoom()">&#128269; Toggle Zoom</button>
       <button class="btn" id="pdf-lb-overlay-btn" data-i18n="lb_toggle_overlays" onclick="toggleLightboxOverlays()">&#128065; Hide/Show Boxes</button>
-      <a class="btn" id="pdf-lb-open-link" data-i18n="open_pdf_short" href="#" target="_blank" style="display:none;text-decoration:none;">&#128196; Open PDF &#8599;</a>
+      <button class="btn" id="pdf-lb-export-btn" data-i18n="lb_export_png" onclick="exportLightboxPng()">&#128190; Save Annotated PNG</button>
       <button class="btn" id="pdf-lb-copy-btn" data-i18n="lb_copy_path" onclick="copyLightboxPdfPath()" style="display:none;">&#128203; Copy PDF Path</button>
       <button class="btn" data-i18n="lb_close" onclick="closePdfLightbox()">&#10005; Close (Esc)</button>
     </div>
@@ -1158,7 +1174,8 @@ const I18N = {{
     badge_within_paper: 'Within-Paper',
     badge_copymove: 'Experimental Intra-Panel Copy-Move',
     btn_locate_pdf: '📍 Locate in Original PDF',
-    open_pdf_short: '📄 Open PDF ↗',
+    btn_fullscreen_pdf: '🔍 Full-Screen',
+    btn_copy_pdf_path: '📋 Copy PDF Path',
     click_to_zoom: '🔍 Click to Zoom',
     context_label: 'Caption / Label Context:',
     caption_excerpt: 'Figure Caption Excerpt',
@@ -1200,8 +1217,10 @@ const I18N = {{
     cm_heading: 'Experimental Intra-Panel Copy-Move Findings',
     lb_zoom: '🔍 Toggle Zoom',
     lb_toggle_overlays: '👁️ Hide/Show Boxes',
+    lb_export_png: '💾 Save Annotated PNG',
     lb_copy_path: '📋 Copy PDF Path',
     lb_copied: '✅ Path Copied!',
+    toast_copied: '✅ Copied local PDF path (p.{{p}}) — paste into File Explorer, browser address bar, or Zotero/Acrobat to open.',
     lb_close: '✕ Close (Esc)',
     hud_a: '● PANEL A (Original)',
     hud_b: '● WARPED PANEL B (Aligned)',
@@ -1244,7 +1263,8 @@ const I18N = {{
     badge_within_paper: '同篇论文',
     badge_copymove: '实验性 · 单图内部复制粘贴',
     btn_locate_pdf: '📍 定位原文 PDF',
-    open_pdf_short: '📄 打开原 PDF ↗',
+    btn_fullscreen_pdf: '🔍 全屏放大',
+    btn_copy_pdf_path: '📋 复制原 PDF 路径',
     click_to_zoom: '🔍 点击全屏放大',
     context_label: '图注与标签上下文：',
     caption_excerpt: '展开原文图注摘录',
@@ -1286,8 +1306,10 @@ const I18N = {{
     cm_heading: '实验性 · 单图内部复制粘贴检出',
     lb_zoom: '🔍 切换放大',
     lb_toggle_overlays: '👁️ 隐藏/显示红绿框',
+    lb_export_png: '💾 导出原页取证图',
     lb_copy_path: '📋 复制 PDF 路径',
     lb_copied: '✅ 已复制路径！',
+    toast_copied: '✅ 已复制原 PDF 本地路径（第 {{p}} 页），直接粘贴到文件管理器或浏览器地址栏即可打开！',
     lb_close: '✕ 关闭 (Esc)',
     hud_a: '● PANEL A（原图）',
     hud_b: '● 对齐后的 PANEL B',
@@ -1471,6 +1493,48 @@ function openPdfTab(fid) {{
 }}
 
 let ACTIVE_LB_PDF_PATH = '';
+let ACTIVE_LB_PDF_PAGE = '1';
+let ACTIVE_LB_TITLE = 'figsleuth_pdf_page';
+let TOAST_TIMER = null;
+
+function showToast(msg) {{
+  const el = document.getElementById('fs-toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  if (TOAST_TIMER) clearTimeout(TOAST_TIMER);
+  TOAST_TIMER = setTimeout(() => el.classList.remove('show'), 3200);
+}}
+
+function copyPdfPath(pdfPath, pageNum, btnEl) {{
+  if (!pdfPath) return;
+  const done = () => {{
+    showToast(t('toast_copied').replace('{{p}}', pageNum || '1'));
+    if (btnEl) {{
+      const origKey = btnEl.dataset.i18n;
+      btnEl.textContent = t('lb_copied');
+      setTimeout(() => {{
+        if (origKey) btnEl.textContent = t(origKey);
+      }}, 1800);
+    }}
+  }};
+  const fallbackCopy = () => {{
+    const ta = document.createElement('textarea');
+    ta.value = pdfPath;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {{ document.execCommand('copy'); }} catch (_) {{}}
+    document.body.removeChild(ta);
+    done();
+  }};
+  if (navigator.clipboard && navigator.clipboard.writeText) {{
+    navigator.clipboard.writeText(pdfPath).then(done).catch(fallbackCopy);
+  }} else {{
+    fallbackCopy();
+  }}
+}}
 
 function openPdfLightboxByFinding(fid, side) {{
   const pane = document.getElementById(fid + '-pdf');
@@ -1484,18 +1548,12 @@ function openPdfLightbox(boxEl) {{
   const lb = document.getElementById('pdf-lightbox');
   const stage = document.getElementById('pdf-lb-stage');
   const titleEl = document.getElementById('pdf-lb-title');
-  const linkEl = document.getElementById('pdf-lb-open-link');
   const copyBtn = document.getElementById('pdf-lb-copy-btn');
   if (!lb || !stage) return;
-  titleEl.textContent = boxEl.dataset.zoomTitle || 'Original PDF Page';
-  const uri = boxEl.dataset.pdfUri || '';
-  if (uri) {{
-    linkEl.href = uri;
-    linkEl.style.display = 'inline-block';
-  }} else {{
-    linkEl.style.display = 'none';
-  }}
+  ACTIVE_LB_TITLE = boxEl.dataset.zoomTitle || 'Original PDF Page';
+  titleEl.textContent = ACTIVE_LB_TITLE;
   ACTIVE_LB_PDF_PATH = boxEl.dataset.pdfPath || '';
+  ACTIVE_LB_PDF_PAGE = boxEl.dataset.pdfPage || '1';
   if (copyBtn) {{
     copyBtn.style.display = ACTIVE_LB_PDF_PATH ? 'inline-block' : 'none';
     copyBtn.textContent = t('lb_copy_path');
@@ -1503,6 +1561,11 @@ function openPdfLightbox(boxEl) {{
   stage.classList.remove('zoomed', 'hide-overlays');
   stage.innerHTML = '';
   const clone = boxEl.cloneNode(true);
+  clone.querySelectorAll('img.pdf-page-img[data-pdf-key]').forEach(img => {{
+    if (!img.getAttribute('src') && PDF_PAGES[img.dataset.pdfKey]) {{
+      img.src = PDF_PAGES[img.dataset.pdfKey];
+    }}
+  }});
   clone.removeAttribute('onclick');
   clone.onclick = () => toggleLightboxZoom();
   stage.appendChild(clone);
@@ -1515,31 +1578,44 @@ function toggleLightboxOverlays() {{
 }}
 
 function copyLightboxPdfPath() {{
-  if (!ACTIVE_LB_PDF_PATH) return;
-  const btn = document.getElementById('pdf-lb-copy-btn');
-  const done = () => {{
-    if (!btn) return;
-    btn.textContent = t('lb_copied');
-    setTimeout(() => {{ btn.textContent = t('lb_copy_path'); }}, 1800);
+  copyPdfPath(ACTIVE_LB_PDF_PATH, ACTIVE_LB_PDF_PAGE, document.getElementById('pdf-lb-copy-btn'));
+}}
+
+function exportLightboxPng() {{
+  const stage = document.getElementById('pdf-lb-stage');
+  if (!stage) return;
+  const img = stage.querySelector('img.pdf-page-img');
+  const svg = stage.querySelector('svg.pdf-overlay-svg');
+  if (!img || !img.naturalWidth) return;
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, w, h);
+  const finishDownload = () => {{
+    const safeName = (ACTIVE_LB_TITLE || 'figsleuth_pdf_page').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 72);
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = safeName + '.png';
+    a.click();
   }};
-  if (navigator.clipboard && navigator.clipboard.writeText) {{
-    navigator.clipboard.writeText(ACTIVE_LB_PDF_PATH).then(done).catch(() => {{
-      const ta = document.createElement('textarea');
-      ta.value = ACTIVE_LB_PDF_PATH;
-      document.body.appendChild(ta);
-      ta.select();
-      try {{ document.execCommand('copy'); }} catch (_) {{}}
-      document.body.removeChild(ta);
-      done();
-    }});
+  if (svg && !stage.classList.contains('hide-overlays')) {{
+    const svgClone = svg.cloneNode(true);
+    svgClone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    svgClone.setAttribute('width', String(w));
+    svgClone.setAttribute('height', String(h));
+    const xml = new XMLSerializer().serializeToString(svgClone);
+    const svgImg = new Image();
+    svgImg.onload = () => {{
+      ctx.drawImage(svgImg, 0, 0, w, h);
+      finishDownload();
+    }};
+    svgImg.onerror = finishDownload;
+    svgImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
   }} else {{
-    const ta = document.createElement('textarea');
-    ta.value = ACTIVE_LB_PDF_PATH;
-    document.body.appendChild(ta);
-    ta.select();
-    try {{ document.execCommand('copy'); }} catch (_) {{}}
-    document.body.removeChild(ta);
-    done();
+    finishDownload();
   }}
 }}
 

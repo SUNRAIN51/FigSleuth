@@ -307,7 +307,8 @@ def test_html_report_original_pdf_location_and_standalone_fallback(tmp_path: Pat
     assert "openPdfLightboxByFinding" in html_text
     assert "toggleLightboxOverlays()" in html_text
     assert "copyLightboxPdfPath()" in html_text
-    assert "locate_test.pdf#page=1" in html_text
+    assert "exportLightboxPng()" in html_text
+    assert "locate_test.pdf" in html_text
     assert "pdf-overlay-svg" in html_text
     assert "pdf-lightbox" in html_text
     assert "pdf-single-wrap" in html_text  # same-page match (p.1 <-> p.1)
