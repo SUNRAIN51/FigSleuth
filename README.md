@@ -9,7 +9,7 @@
 [![Version](https://img.shields.io/badge/version-0.3.0-0ea5e9.svg)](pyproject.toml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
-[![CI](https://img.shields.io/badge/CI-58%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
+[![CI](https://img.shields.io/badge/CI-59%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
 [![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20Server-a855f7.svg)](#4-mcp-server-antigravity--claude-code--cursor)
 
 **English** | [简体中文](README_zh.md)
@@ -53,7 +53,7 @@ Commercial image-duplication screeners (e.g., ImageTwin, Proofig) are expensive 
   - **Tier 1 (`tier1_anomaly` — High-Suspicion Anomaly)**: Cross-paper, cross-figure, rotated (`|rot| > 5°`), horizontally/vertically flipped, partial cropped/shifted (`overlap_ratio < 0.78`), scale-divergent (`scale < 0.85` or `> 1.18`), or keypoint-free WB dense matches.
   - **Tier 2 (`tier2_same_field_review` — Same-Figure Identical Field, Verify Caption)**: Same-figure, unrotated, unflipped near-1:1 full-frame overlaps (such as legitimate grayscale colocalization controls or time-lapse frames), annotated with extracted caption/label context cues.
   - `--fail-on-high` triggers strictly on **Tier-1 HIGH anomalies**, cutting clean-paper CI false triggers to **1/10 (10%)** on giant *PLoS Biology* PDFs while preserving full review visibility in the interactive HTML report.
-- **Upgraded Interactive HTML Report & Context-Aware VLM Critic (`report.py`, `vlm_critic.py`)**: Adds **Original PDF Page Locator** (deduplicated embedded full journal page previews with crisp vector SVG highlights for Panel A/B + matched ROI polygons, click-to-zoom lightbox, and direct `Open PDF p.X ↗` `#page=N` jump links), a collapsible 30-second Quick Guide with metric tooltips, Tier-1 vs Tier-2 KPI cards and filter pills, `RootSIFT Affine` vs `WB Dense NCC` method badges, extracted `Panel Labels` chips, collapsible `Figure Caption Excerpt`, updated CSV exports (`alert_tier`, `detection_method`, `context_hint`), and 6 structured semantic VLM verdicts injected with caption + label context.
+- **Upgraded Interactive HTML Report & Context-Aware VLM Critic (`report.py`, `vlm_critic.py`)**: Adds **Original PDF Page Locator** (deduplicated embedded full journal page previews with crisp vector SVG highlights for Panel A/B + matched ROI polygons, click-to-zoom lightbox, and direct `Open PDF p.X ↗` `#page=N` jump links), a **1-click Bilingual EN / 中文 Toggle**, a collapsible 30-second Quick Guide, instant plain-language hover tooltips on all metrics & badges, Tier-1 vs Tier-2 KPI cards and filter pills, `RootSIFT Affine` vs `WB Dense NCC` method badges, extracted `Panel Labels` chips, collapsible `Figure Caption Excerpt`, updated CSV exports (`alert_tier`, `detection_method`, `context_hint`), and 6 structured semantic VLM verdicts injected with caption + label context.
 
 ---
 

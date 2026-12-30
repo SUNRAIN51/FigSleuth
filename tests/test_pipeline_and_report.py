@@ -326,3 +326,70 @@ def test_html_report_original_pdf_location_and_standalone_fallback(tmp_path: Pat
     assert 'class="ctrl-btn locate-btn"' not in html_img
     assert '<button class="tab-btn" data-tab="pdf"' not in html_img
     assert '<svg class="pdf-overlay-svg"' not in html_img
+
+
+def test_html_report_bilingual_i18n_and_rich_tooltips(tmp_path: Path):
+    """Verify EN/ZH bilingual toggle, complete I18N/TIPS parity, and rich metric tooltips."""
+    base = generate_microscopy_panel(995, style="histology")
+    rot = apply_attack(base, "rot_90")
+    pdf = build_synthetic_pdf(
+        tmp_path / "ux_bilingual.pdf",
+        [[compose_figure_grid([base, rot], cols=2)]],
+        add_repeated_logo=False,
+    )
+    rep, panel_map = audit_paths([pdf], AuditConfig())
+    html_file = export_html_report(rep, panel_map, tmp_path / "ux_report.html")
+    html_text = html_file.read_text(encoding="utf-8")
+
+    # Verify UI elements for bilingual toggle, 30s guide, and floating tooltip
+    assert 'id="lang-toggle-btn"' in html_text
+    assert 'id="fs-tooltip"' in html_text
+    assert "toggleLanguage()" in html_text
+    assert "30 秒看懂本报告" in html_text
+    assert "How to Read This Report" in html_text
+
+    # Every data-i18n / data-i18n-html / data-tip referenced in HTML must exist in both EN and ZH
+    i18n_keys = set(re.findall(r'data-i18n(?:-html)?="([^"]+)"', html_text))
+    tip_keys = set(re.findall(r'data-tip="([^"]+)"', html_text))
+    assert len(i18n_keys) >= 25
+    assert {"inliers", "zncc", "grad_ncc", "ssim", "overlap", "scale", "rot", "tier1", "tier2"}.issubset(
+        tip_keys
+    )
+
+    script_match = re.search(r"<script>(.*)</script>", html_text, flags=re.DOTALL)
+    assert script_match is not None
+    node_bin = shutil.which("node")
+    if node_bin:
+        check_js = tmp_path / "check_i18n.js"
+        verify_snippet = (
+            script_match.group(1)
+            + "\n"
+            + f"""
+const usedI18n = {json.dumps(sorted(i18n_keys))};
+const usedTips = {json.dumps(sorted(tip_keys))};
+const enKeys = new Set(Object.keys(I18N.en));
+const zhKeys = new Set(Object.keys(I18N.zh));
+for (const k of enKeys) {{ if (!zhKeys.has(k)) throw new Error('Missing zh I18N key: ' + k); }}
+for (const k of zhKeys) {{ if (!enKeys.has(k)) throw new Error('Missing en I18N key: ' + k); }}
+for (const k of usedI18n) {{
+  if (!enKeys.has(k) || !zhKeys.has(k)) throw new Error('Unused/missing DOM i18n key: ' + k);
+}}
+const enTips = new Set(Object.keys(TIPS.en));
+const zhTips = new Set(Object.keys(TIPS.zh));
+for (const k of enTips) {{ if (!zhTips.has(k)) throw new Error('Missing zh TIPS key: ' + k); }}
+for (const k of zhTips) {{ if (!enTips.has(k)) throw new Error('Missing en TIPS key: ' + k); }}
+for (const k of usedTips) {{
+  if (!enTips.has(k) || !zhTips.has(k)) throw new Error('Missing DOM tip key: ' + k);
+}}
+console.log('I18N_AND_TIPS_OK', enKeys.size, enTips.size);
+"""
+        )
+        # Stub minimal document global so DOMContentLoaded listener registration succeeds in Node
+        stub = (
+            "const document = { addEventListener() {}, documentElement: { lang: 'en' } };\n"
+            "const window = { addEventListener() {}, innerWidth: 1280 };\n"
+        )
+        check_js.write_text(stub + verify_snippet, encoding="utf-8")
+        proc = subprocess.run([node_bin, str(check_js)], capture_output=True, text=True)
+        assert proc.returncode == 0, f"I18N/TIPS verification failed: {proc.stderr}\n{proc.stdout}"
+        assert "I18N_AND_TIPS_OK" in proc.stdout

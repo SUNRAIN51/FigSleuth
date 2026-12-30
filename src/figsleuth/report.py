@@ -450,7 +450,7 @@ def _render_pdf_figure_box(
     uri = meta.get("uri")
     jump_html = (
         f' <a class="pdf-jump" href="{html.escape(str(uri))}" target="_blank" '
-        f'rel="noopener" onclick="event.stopPropagation()" '
+        f'rel="noopener" onclick="event.stopPropagation()" data-i18n="open_pdf_short" '
         f'title="Open local PDF directly at this page">Open PDF &#8599;</a>'
         if uri
         else ""
@@ -464,7 +464,7 @@ def _render_pdf_figure_box(
         f'onclick="openPdfLightbox(this)" title="Click to zoom full PDF page">'
         f'<img class="pdf-page-img" data-pdf-key="{html.escape(page_key)}" alt="{html.escape(zoom_title)}" />'
         f"{svg_overlay}"
-        f'<span class="pdf-zoom-badge">&#128269; Click to Zoom</span>'
+        f'<span class="pdf-zoom-badge" data-i18n="click_to_zoom">&#128269; Click to Zoom</span>'
         f"</div>"
         f"</figure>"
     )
@@ -499,25 +499,25 @@ def export_html_report(
         is_tier1 = m.alert_tier == "tier1_anomaly"
         card_tier_cls = "card-tier1" if is_tier1 else "card-tier2"
         tier_badge = (
-            '<span class="pill pill-tier1">Tier 1 &middot; Anomaly</span>'
+            '<span class="pill pill-tier1 has-tip" tabindex="0" data-tip="tier1" data-i18n="badge_tier1">Tier 1 &middot; Anomaly</span>'
             if is_tier1
-            else '<span class="pill pill-tier2">Tier 2 &middot; Same-Field Review</span>'
+            else '<span class="pill pill-tier2 has-tip" tabindex="0" data-tip="tier2" data-i18n="badge_tier2">Tier 2 &middot; Same-Field Review</span>'
         )
         method_badge = (
-            '<span class="pill pill-method-wb">WB Dense NCC</span>'
+            '<span class="pill pill-method-wb has-tip" tabindex="0" data-tip="wb_dense">WB Dense NCC</span>'
             if m.detection_method == "wb_dense_ncc"
-            else '<span class="pill pill-method-sift">RootSIFT Affine</span>'
+            else '<span class="pill pill-method-sift has-tip" tabindex="0" data-tip="sift">RootSIFT Affine</span>'
         )
         hint_badge = (
-            f'<span class="pill pill-hint">Context: {html.escape(_format_context_hint(m.context_hint))}</span>'
+            f'<span class="pill pill-hint" data-hint-key="{html.escape(m.context_hint)}">Context: {html.escape(_format_context_hint(m.context_hint))}</span>'
             if m.context_hint
             else ""
         )
         scope_tag = "cross-paper" if m.cross_paper else "within-paper"
         scope_badge = (
-            '<span class="pill pill-purple">Cross-Paper</span>'
+            '<span class="pill pill-purple" data-i18n="badge_cross_paper">Cross-Paper</span>'
             if m.cross_paper
-            else '<span class="pill pill-blue">Within-Paper</span>'
+            else '<span class="pill pill-blue" data-i18n="badge_within_paper">Within-Paper</span>'
         )
         labels_a_html = _render_panel_labels(m.labels_a)
         labels_b_html = _render_panel_labels(m.labels_b)
@@ -526,12 +526,14 @@ def export_html_report(
         uri_b = _pdf_jump_uri(pb.source_path, m.page_b)
         jump_a_html = (
             f' <a class="pdf-jump" href="{html.escape(uri_a)}" target="_blank" rel="noopener" '
+            f'data-i18n-page="{m.page_a}" '
             f'title="Open {html.escape(m.source_a)} at page {m.page_a}">&#128196; Open PDF p.{m.page_a} &#8599;</a>'
             if uri_a
             else ""
         )
         jump_b_html = (
             f' <a class="pdf-jump" href="{html.escape(uri_b)}" target="_blank" rel="noopener" '
+            f'data-i18n-page="{m.page_b}" '
             f'title="Open {html.escape(m.source_b)} at page {m.page_b}">&#128196; Open PDF p.{m.page_b} &#8599;</a>'
             if uri_b
             else ""
@@ -562,14 +564,13 @@ def export_html_report(
                 ],
             )
             pdf_pane_body = (
-                f'<p class="pdf-hint">Both <span class="dot dot-green"></span><strong>Panel A</strong> and '
-                f'<span class="dot dot-red"></span><strong>Panel B</strong> are highlighted directly on '
-                f'<strong>{html.escape(m.source_a)} &middot; Page {m.page_a}</strong> '
-                f'(dashed box = segmented panel, solid polygon = matched region). Click page to zoom.</p>'
-                f'<div class="pdf-single-wrap">'
+                '<p class="pdf-hint" data-i18n-html="pdf_hint_same">Both <span class="dot dot-green"></span><strong>Panel A</strong> and '
+                '<span class="dot dot-red"></span><strong>Panel B</strong> are highlighted directly on '
+                'the same original PDF page (dashed box = segmented panel, solid polygon = matched region). Click page to zoom.</p>'
+                '<div class="pdf-single-wrap">'
                 + _render_pdf_figure_box(
                     meta_a,
-                    f'{html.escape(m.source_a)} &middot; Page {m.page_a} (Panel A + Panel B)',
+                    f'{html.escape(m.source_a)} &middot; p.{m.page_a} (Panel A + Panel B)',
                     svg_both,
                     f'{m.finding_id} — {m.source_a} p.{m.page_a} (Panel A & Panel B)',
                 )
@@ -618,21 +619,21 @@ def export_html_report(
                     )
                 )
             pdf_pane_body = (
-                '<p class="pdf-hint">Exact source PDF pages with <span class="dot dot-green"></span><strong>Panel A</strong> '
+                '<p class="pdf-hint" data-i18n-html="pdf_hint_dual">Exact source PDF pages with <span class="dot dot-green"></span><strong>Panel A</strong> '
                 'and <span class="dot dot-red"></span><strong>Panel B</strong> highlighted (dashed box = panel, solid polygon = matched region). '
                 'Click either page to zoom in and read figure captions.</p>'
                 f'<div class="pdf-dual-grid">{"".join(page_cards)}</div>'
             )
         else:
             pdf_pane_body = (
-                '<div class="empty-box">Original PDF page preview is unavailable '
+                '<div class="empty-box" data-i18n="pdf_unavailable">Original PDF page preview is unavailable '
                 '(input was a standalone raster image or source PDF could not be opened locally).</div>'
             )
 
         context_block = ""
         if m.context_note:
             context_block = (
-                f'<div class="context-box"><strong>Caption / Label Context:</strong> '
+                f'<div class="context-box"><strong data-i18n="context_label">Caption / Label Context:</strong> '
                 f'{html.escape(m.context_note)}</div>'
             )
 
@@ -640,7 +641,7 @@ def export_html_report(
         if m.caption_excerpt:
             caption_block = (
                 f'<details class="caption-details">'
-                f'<summary>Figure Caption Excerpt</summary>'
+                f'<summary data-i18n="caption_excerpt">Figure Caption Excerpt</summary>'
                 f'<p>{html.escape(m.caption_excerpt)}</p>'
                 f'</details>'
             )
@@ -663,13 +664,14 @@ def export_html_report(
         fid = html.escape(m.finding_id)
         locate_btn_html = (
             f'<button class="ctrl-btn locate-btn" onclick="openPdfTab(\'{fid}\')" '
+            f'data-i18n="btn_locate_pdf" '
             f'title="Show exact location of Panel A and Panel B on the original PDF page(s)">'
             f'&#128205; Locate in Original PDF</button>'
             if has_pdf_preview
             else ""
         )
         pdf_tab_btn = (
-            f'<button class="tab-btn" data-tab="pdf" onclick="switchTab(\'{fid}\',\'pdf\',this)">&#128196; Original PDF Page</button>'
+            f'<button class="tab-btn" data-tab="pdf" data-i18n="tab_pdf" onclick="switchTab(\'{fid}\',\'pdf\',this)">&#128196; Original PDF Page</button>'
             if has_pdf_preview
             else ""
         )
@@ -698,13 +700,13 @@ def export_html_report(
       <div><span class="dot dot-red"></span><strong>Panel B:</strong> {html.escape(m.source_b)} &middot; p.{m.page_b} &middot; <code>{html.escape(m.panel_b_id)}</code>{labels_b_html}{jump_b_html}</div>
     </div>
     <div class="metrics-bar">
-      <span title="Number of RANSAC-verified geometric keypoint correspondences (or dense WB grid points)">Inliers: <b>{m.inliers}</b></span>
-      <span title="Zero-mean normalized cross-correlation after warping Panel B onto Panel A (&gt;0.75 strong, &gt;0.90 near pixel-identical)">Warped ZNCC: <b>{m.warped_zncc:.3f}</b></span>
-      <span title="Sobel edge-gradient correlation after alignment — resists brightness/contrast manipulation">Grad-NCC: <b>{m.warped_grad_ncc:.3f}</b></span>
-      <span title="Structural Similarity Index inside the aligned overlap region (0 to 1)">SSIM: <b>{m.warped_ssim:.3f}</b></span>
-      <span title="Fraction of panel area overlapping after alignment (20%-75% often indicates partial cropping/shifting)">Overlap: <b>{m.overlap_ratio * 100:.1f}%</b></span>
-      <span title="Relative zoom/scale factor mapping Panel B onto Panel A">Scale: <b>{0.5 * (m.scale_x + m.scale_y):.2f}&times;</b></span>
-      <span title="Rotation angle applied to align Panel B onto Panel A">Rot: <b>{m.rotation_deg:+.1f}&deg;</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="inliers"><span class="m-lbl" data-i18n="m_inliers">Inliers</span>: <b>{m.inliers}</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="zncc"><span class="m-lbl" data-i18n="m_zncc">Warped ZNCC</span>: <b>{m.warped_zncc:.3f}</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="grad_ncc"><span class="m-lbl" data-i18n="m_grad_ncc">Grad-NCC</span>: <b>{m.warped_grad_ncc:.3f}</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="ssim"><span class="m-lbl" data-i18n="m_ssim">SSIM</span>: <b>{m.warped_ssim:.3f}</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="overlap"><span class="m-lbl" data-i18n="m_overlap">Overlap</span>: <b>{m.overlap_ratio * 100:.1f}%</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="scale"><span class="m-lbl" data-i18n="m_scale">Scale</span>: <b>{0.5 * (m.scale_x + m.scale_y):.2f}&times;</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="rot"><span class="m-lbl" data-i18n="m_rot">Rot</span>: <b>{m.rotation_deg:+.1f}&deg;</b></span>
     </div>
     {context_block}
     {caption_block}
@@ -712,40 +714,40 @@ def export_html_report(
   </header>
 
   <div class="tabs">
-    <button class="tab-btn active" data-tab="blink" onclick="switchTab('{fid}','blink',this)">Blink &amp; Overlay Comparator</button>
+    <button class="tab-btn active" data-tab="blink" data-i18n="tab_blink" onclick="switchTab('{fid}','blink',this)">Blink &amp; Overlay Comparator</button>
     {pdf_tab_btn}
-    <button class="tab-btn" data-tab="side" onclick="switchTab('{fid}','side',this)">Side-by-Side ROIs</button>
-    <button class="tab-btn" data-tab="lines" onclick="switchTab('{fid}','lines',this)">Keypoint Match Lines</button>
-    <button class="tab-btn" data-tab="diff" onclick="switchTab('{fid}','diff',this)">Aligned Structural Diff</button>
+    <button class="tab-btn" data-tab="side" data-i18n="tab_side" onclick="switchTab('{fid}','side',this)">Side-by-Side ROIs</button>
+    <button class="tab-btn" data-tab="lines" data-i18n="tab_lines" onclick="switchTab('{fid}','lines',this)">Keypoint Match Lines</button>
+    <button class="tab-btn" data-tab="diff" data-i18n="tab_diff" onclick="switchTab('{fid}','diff',this)">Aligned Structural Diff</button>
   </div>
 
   <div class="tab-pane active" id="{fid}-blink">
     <div class="blink-controls">
       <div class="mode-group">
-        <button class="ctrl-btn mode-btn active" id="{fid}-mode-fade" onclick="setCompareMode('{fid}','fade')">Opacity / Blink</button>
-        <button class="ctrl-btn mode-btn" id="{fid}-mode-wipe" onclick="setCompareMode('{fid}','wipe')">Curtain Split Wipe</button>
+        <button class="ctrl-btn mode-btn active" id="{fid}-mode-fade" data-i18n="mode_fade" onclick="setCompareMode('{fid}','fade')">Opacity / Blink</button>
+        <button class="ctrl-btn mode-btn" id="{fid}-mode-wipe" data-i18n="mode_wipe" onclick="setCompareMode('{fid}','wipe')">Curtain Split Wipe</button>
       </div>
-      <label class="slider-wrap"><span id="{fid}-slider-left">Panel A</span> &larr; <input type="range" min="0" max="100" value="50" id="{fid}-slider" oninput="handleSlider('{fid}', this.value)"> &rarr; <span id="{fid}-slider-right">Warped B</span> (<span id="{fid}-pct">50%</span>)</label>
-      <button class="ctrl-btn" id="{fid}-blink-btn" onclick="toggleBlink('{fid}')">&#9654; Auto-Blink</button>
+      <label class="slider-wrap"><span id="{fid}-slider-left" data-i18n="slider_a">Panel A</span> &larr; <input type="range" min="0" max="100" value="50" id="{fid}-slider" oninput="handleSlider('{fid}', this.value)"> &rarr; <span id="{fid}-slider-right" data-i18n="slider_b">Warped B</span> (<span id="{fid}-pct">50%</span>)</label>
+      <button class="ctrl-btn" id="{fid}-blink-btn" data-fid="{fid}" onclick="toggleBlink('{fid}')">&#9654; Auto-Blink</button>
       <select class="ctrl-select" id="{fid}-speed" onchange="updateBlinkSpeed('{fid}')" title="Blink interval">
-        <option value="350">Fast (0.35s)</option>
-        <option value="600" selected>Medium (0.6s)</option>
-        <option value="1000">Slow (1.0s)</option>
+        <option value="350" data-i18n="speed_fast">Fast (0.35s)</option>
+        <option value="600" selected data-i18n="speed_med">Medium (0.6s)</option>
+        <option value="1000" data-i18n="speed_slow">Slow (1.0s)</option>
       </select>
-      <button class="ctrl-btn" onclick="manualShow('{fid}', 0)">Show A</button>
-      <button class="ctrl-btn" onclick="manualShow('{fid}', 100)">Show Warped B</button>
+      <button class="ctrl-btn" data-i18n="btn_show_a" onclick="manualShow('{fid}', 0)">Show A</button>
+      <button class="ctrl-btn" data-i18n="btn_show_b" onclick="manualShow('{fid}', 100)">Show Warped B</button>
     </div>
     <div class="blink-layout">
-      <div class="blink-stage mode-fade" id="{fid}-stage" data-layer="blend">
+      <div class="blink-stage mode-fade" id="{fid}-stage" data-layer="blend" data-fid="{fid}">
         <div class="blink-hud hud-blend" id="{fid}-hud">&#9680; BLEND: 50% Panel A / 50% Warped B</div>
         <img src="{b64_a}" alt="Panel A" class="blink-base" />
         <img src="{b64_wb}" alt="Warped Panel B" class="blink-overlay" id="{fid}-overlay" style="opacity:0.50;" />
         <div class="wipe-line" id="{fid}-wipe-line" style="left:50%;"></div>
       </div>
       <aside class="orig-ref">
-        <div class="orig-ref-title"><span class="dot dot-red"></span>Original Panel B (Before Alignment)</div>
+        <div class="orig-ref-title"><span class="dot dot-red"></span><span data-i18n="orig_b_title">Original Panel B (Before Alignment)</span></div>
         <img src="{b64_ann_b}" alt="Original unwarped Panel B" />
-        <div class="orig-ref-note">Transform applied to align B &rarr; A:<br /><b>{html.escape(m.transform_label)}</b><br />If cells stay locked still during Auto-Blink while the frame flashes Green &harr; Red, the aligned regions match pixel-for-pixel.</div>
+        <div class="orig-ref-note"><span data-i18n="orig_b_transform">Transform applied to align B &rarr; A:</span><br /><b>{html.escape(m.transform_label)}</b><br /><span data-i18n="orig_b_tip">If cells stay locked still during Auto-Blink while the frame flashes Green &harr; Red, the aligned regions match pixel-for-pixel.</span></div>
       </aside>
     </div>
   </div>
@@ -754,8 +756,8 @@ def export_html_report(
 
   <div class="tab-pane" id="{fid}-side">
     <div class="side-grid">
-      <figure><figcaption><span class="dot dot-green"></span>Panel A (Green ROI)</figcaption><img src="{b64_ann_a}" alt="Annotated Panel A" /></figure>
-      <figure><figcaption><span class="dot dot-red"></span>Panel B (Red ROI)</figcaption><img src="{b64_ann_b}" alt="Annotated Panel B" /></figure>
+      <figure><figcaption><span class="dot dot-green"></span><span data-i18n="side_a_cap">Panel A (Green ROI)</span></figcaption><img src="{b64_ann_a}" alt="Annotated Panel A" /></figure>
+      <figure><figcaption><span class="dot dot-red"></span><span data-i18n="side_b_cap">Panel B (Red ROI)</span></figcaption><img src="{b64_ann_b}" alt="Annotated Panel B" /></figure>
     </div>
   </div>
 
@@ -764,7 +766,7 @@ def export_html_report(
   </div>
 
   <div class="tab-pane" id="{fid}-diff">
-    <p class="diff-hint">Normalized structural difference inside the geometrically aligned ROI (darker = closer pixel structure, brighter yellow = divergence).</p>
+    <p class="diff-hint" data-i18n="diff_hint">Normalized structural difference inside the geometrically aligned ROI (darker = closer pixel structure, brighter yellow = divergence).</p>
     <div class="single-stage"><img src="{b64_diff}" alt="Structural difference map" /></div>
   </div>
 </article>
@@ -780,8 +782,8 @@ def export_html_report(
         b64_cm = _encode_png_b64(vis_cm, max_side=720)
         cm_uri = _pdf_jump_uri(pan.source_path, cm.page_num)
         cm_jump = (
-            f' <a class="pdf-jump" href="{html.escape(cm_uri)}" target="_blank" rel="noopener">'
-            f'&#128196; Open PDF p.{cm.page_num} &#8599;</a>'
+            f' <a class="pdf-jump" href="{html.escape(cm_uri)}" target="_blank" rel="noopener" '
+            f'data-i18n-page="{cm.page_num}">&#128196; Open PDF p.{cm.page_num} &#8599;</a>'
             if cm_uri
             else ""
         )
@@ -792,16 +794,16 @@ def export_html_report(
     <div class="card-title-row">
       <span class="fid">{html.escape(cm.finding_id)}</span>
       <span class="pill sev-{cm.severity.value}">{cm.severity.value.upper()} · {cm.score:.2f}</span>
-      <span class="pill pill-amber">Experimental Intra-Panel Copy-Move</span>
+      <span class="pill pill-amber" data-i18n="badge_copymove">Experimental Intra-Panel Copy-Move</span>
     </div>
     <div class="pair-meta">
       <div><strong>Panel:</strong> {html.escape(cm.source_name)} · p.{cm.page_num} · <code>{html.escape(cm.panel_id)}</code>{cm_jump}</div>
     </div>
     <div class="metrics-bar">
-      <span>Inliers: <b>{cm.inliers}</b></span>
-      <span>Patch ZNCC: <b>{cm.patch_zncc:.3f}</b></span>
-      <span>Displacement: <b>{cm.displacement_px:.1f} px</b></span>
-      <span>Rot: <b>{cm.rotation_deg:+.1f}&deg;</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="inliers"><span class="m-lbl" data-i18n="m_inliers">Inliers</span>: <b>{cm.inliers}</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="patch_zncc"><span class="m-lbl" data-i18n="m_patch_zncc">Patch ZNCC</span>: <b>{cm.patch_zncc:.3f}</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="displacement"><span class="m-lbl" data-i18n="m_displacement">Displacement</span>: <b>{cm.displacement_px:.1f} px</b></span>
+      <span class="metric-item has-tip" tabindex="0" data-tip="rot"><span class="m-lbl" data-i18n="m_rot">Rot</span>: <b>{cm.rotation_deg:+.1f}&deg;</b></span>
     </div>
   </header>
   <div class="single-stage"><img src="{b64_cm}" alt="Intra-panel copy-move" /></div>
@@ -810,12 +812,12 @@ def export_html_report(
         )
 
     empty_notice = (
-        '<div class="empty-box">No cross-panel figure overlaps exceeded the forensic verification thresholds.</div>'
+        '<div class="empty-box" data-i18n="empty_notice">No cross-panel figure overlaps exceeded the forensic verification thresholds.</div>'
         if not cards_html
         else ""
     )
     cm_section = (
-        f'<section><h2>Experimental Intra-Panel Copy-Move Findings ({len(cm_html)})</h2>{"".join(cm_html)}</section>'
+        f'<section><h2><span data-i18n="cm_heading">Experimental Intra-Panel Copy-Move Findings</span> ({len(cm_html)})</h2>{"".join(cm_html)}</section>'
         if cm_html
         else ""
     )
@@ -861,6 +863,17 @@ def export_html_report(
   .actions {{ display: flex; gap: 8px; flex-wrap: wrap; }}
   .btn {{ background: var(--surface2); color: var(--text); border: 1px solid var(--border); padding: 8px 13px; border-radius: 8px; cursor: pointer; font-size: 0.85rem; }}
   .btn:hover {{ border-color: var(--cyan); }}
+  .btn-lang {{ border-color: rgba(56, 189, 248, 0.5); color: #bae6fd; background: rgba(56, 189, 248, 0.12); font-weight: 600; }}
+  .btn-lang:hover {{ background: rgba(56, 189, 248, 0.24); color: #fff; }}
+  .has-tip {{ cursor: help; }}
+  .metric-item.has-tip {{ border-bottom: 1px dotted rgba(148, 163, 184, 0.55); padding-bottom: 1px; transition: color 0.12s ease, border-color 0.12s ease; }}
+  .metric-item.has-tip:hover, .metric-item.has-tip:focus {{ color: #e2e8f0; border-bottom-color: var(--cyan); outline: none; }}
+  .stat.has-tip {{ transition: border-color 0.12s ease; }}
+  .stat.has-tip:hover {{ border-color: var(--cyan); }}
+  .fs-tooltip {{ position: fixed; z-index: 1200; max-width: 320px; padding: 9px 12px; border-radius: 9px; background: rgba(15, 23, 42, 0.97); color: #e2e8f0; border: 1px solid rgba(56, 189, 248, 0.55); box-shadow: 0 10px 28px rgba(2, 6, 23, 0.65); font-size: 0.79rem; line-height: 1.48; pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity 0.12s ease, transform 0.12s ease; }}
+  .fs-tooltip.show {{ opacity: 1; transform: translateY(0); }}
+  .fs-tooltip .tt-title {{ font-weight: 700; color: #7dd3fc; margin-bottom: 3px; font-size: 0.81rem; }}
+  .guide-tip-bar {{ margin-top: 10px; padding: 7px 11px; border-radius: 7px; background: rgba(15, 23, 42, 0.65); border: 1px dashed rgba(56, 189, 248, 0.35); color: #94a3b8; font-size: 0.79rem; }}
   .disclaimer {{ background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.35); color: #fde68a; border-radius: 10px; padding: 12px 16px; font-size: 0.86rem; margin-bottom: 20px; }}
   .stats-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 22px; }}
   .stat {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }}
@@ -980,52 +993,54 @@ def export_html_report(
 <div class="wrap">
   <div class="hero">
     <div>
-      <h1>&#128269; FigSleuth Forensic Screening Report</h1>
-      <div class="sub">v{html.escape(report.tool_version)} &middot; Generated {html.escape(report.created_at_utc)} &middot; Offline Zero-Upload Mode</div>
+      <h1>&#128269; <span data-i18n="hero_title">FigSleuth Forensic Screening Report</span></h1>
+      <div class="sub">v{html.escape(report.tool_version)} &middot; <span data-i18n="generated_lbl">Generated</span> {html.escape(report.created_at_utc)} &middot; <span data-i18n="offline_mode">Offline Zero-Upload Mode</span></div>
     </div>
     <div class="actions">
-      <button class="btn" onclick="downloadJson()">Download JSON</button>
-      <button class="btn" onclick="downloadCsv()">Download CSV</button>
+      <button class="btn btn-lang" id="lang-toggle-btn" onclick="toggleLanguage()" title="Switch report language (English / 中文)">&#127760; 中文 / EN</button>
+      <button class="btn" data-i18n="btn_json" onclick="downloadJson()">Download JSON</button>
+      <button class="btn" data-i18n="btn_csv" onclick="downloadCsv()">Download CSV</button>
     </div>
   </div>
 
-  <div class="disclaimer"><strong>Research Integrity Notice:</strong> {html.escape(report.disclaimer)}</div>
+  <div class="disclaimer" data-i18n-html="disclaimer"><strong>Research Integrity Notice:</strong> {html.escape(report.disclaimer)}</div>
 
   <details class="guide-details">
-    <summary>&#128214; How to Read This Report (30-Second Quick Guide / 30 秒看图指南)</summary>
+    <summary data-i18n="guide_summary">&#128214; How to Read This Report (30-Second Quick Guide)</summary>
     <div class="guide-grid">
-      <div class="guide-item">
-        <strong>1. Start with Tier 1 Anomalies (红色卡片优先)</strong>
-        Click <b>Tier 1 Anomalies</b> below first: these involve cropping, rotation, flipping, scaling, or cross-figure/cross-paper reuse. <b>Tier 2</b> cards are same-figure 1:1 overlaps (often legitimate colocalization or time-lapse) — just verify against the caption.
+      <div class="guide-item" data-i18n-html="guide_step1">
+        <strong>1. Start with Tier 1 Anomalies</strong>
+        Click <b>Tier 1 Anomalies</b> below first: these involve cropping, rotation, flipping, scaling, or cross-figure/cross-paper reuse. <b>Tier 2</b> cards are same-figure 1:1 overlaps (often legitimate colocalization or time-lapse) &mdash; just verify against the caption.
       </div>
-      <div class="guide-item">
-        <strong>2. Locate Directly in the Original PDF (一键定位原文)</strong>
+      <div class="guide-item" data-i18n-html="guide_step2">
+        <strong>2. Locate Directly in the Original PDF</strong>
         Click <b>&#128205; Locate in Original PDF</b> (or the <b>Original PDF Page</b> tab) to see Panel A (Green) and Panel B (Red) highlighted on the full journal page, or click <b>Open PDF p.X &#8599;</b> to jump straight to that page.
       </div>
-      <div class="guide-item">
-        <strong>3. Confirm Visually with Auto-Blink / Curtain Wipe (肉眼实锤)</strong>
+      <div class="guide-item" data-i18n-html="guide_step3">
+        <strong>3. Confirm Visually with Auto-Blink / Curtain Wipe</strong>
         Hit <b>&#9654; Auto-Blink</b>: if cells/bands stay locked still while the border flashes Green &harr; Red (and <b>Warped ZNCC &gt; 0.75</b>), the aligned regions match pixel-for-pixel. Switch to <b>Curtain Split Wipe</b> to slide across seamless boundaries.
       </div>
     </div>
+    <div class="guide-tip-bar" data-i18n-html="guide_tip_bar">&#128161; <b>Tip:</b> Hover over any underlined metric (<code>Warped ZNCC</code>, <code>Grad-NCC</code>, <code>Overlap</code>, etc.) or Tier/Method badge for an instant plain-language explanation, or click <b>&#127760; 中文 / EN</b> above to switch languages anytime.</div>
   </details>
 
   <section class="stats-grid">
-    <div class="stat"><div class="k">Files Scanned</div><div class="v">{s["files_scanned"]}</div></div>
-    <div class="stat"><div class="k">Panels Segmented</div><div class="v">{s["panels_segmented"]}</div></div>
-    <div class="stat"><div class="k">Bio Panels Screened</div><div class="v v-cyan">{s["panels_screened"]}</div></div>
-    <div class="stat"><div class="k">Charts Filtered</div><div class="v">{s["panels_skipped_charts"]}</div></div>
-    <div class="stat stat-tier1"><div class="k">Tier 1 Anomalies</div><div class="v v-red">{tier1_count}</div><div class="sub-k">HIGH: {tier1_high_count}</div></div>
-    <div class="stat stat-tier2"><div class="k">Tier 2 Same-Field</div><div class="v v-amber">{tier2_count}</div><div class="sub-k">Verify Caption</div></div>
-    <div class="stat"><div class="k">Total Runtime</div><div class="v">{s["timing_ms"]["total"]:.0f} ms</div></div>
+    <div class="stat"><div class="k" data-i18n="stat_files">Files Scanned</div><div class="v">{s["files_scanned"]}</div></div>
+    <div class="stat"><div class="k" data-i18n="stat_segmented">Panels Segmented</div><div class="v">{s["panels_segmented"]}</div></div>
+    <div class="stat has-tip" tabindex="0" data-tip="bio_screened"><div class="k" data-i18n="stat_screened">Bio Panels Screened</div><div class="v v-cyan">{s["panels_screened"]}</div></div>
+    <div class="stat has-tip" tabindex="0" data-tip="charts_filtered"><div class="k" data-i18n="stat_charts">Charts Filtered</div><div class="v">{s["panels_skipped_charts"]}</div></div>
+    <div class="stat stat-tier1 has-tip" tabindex="0" data-tip="tier1"><div class="k" data-i18n="stat_tier1">Tier 1 Anomalies</div><div class="v v-red">{tier1_count}</div><div class="sub-k"><span data-i18n="stat_tier1_sub">HIGH</span>: {tier1_high_count}</div></div>
+    <div class="stat stat-tier2 has-tip" tabindex="0" data-tip="tier2"><div class="k" data-i18n="stat_tier2">Tier 2 Same-Field</div><div class="v v-amber">{tier2_count}</div><div class="sub-k" data-i18n="stat_tier2_sub">Verify Caption</div></div>
+    <div class="stat"><div class="k" data-i18n="stat_runtime">Total Runtime</div><div class="v">{s["timing_ms"]["total"]:.0f} ms</div></div>
   </section>
 
   <div class="filters">
-    <button class="filter-btn active" onclick="filterCards('all', this)">All ({len(report.matches)})</button>
-    <button class="filter-btn filter-tier1" onclick="filterCards('tier1_anomaly', this)">Tier 1 Anomalies ({tier1_count})</button>
-    <button class="filter-btn filter-tier2" onclick="filterCards('tier2_same_field_review', this)">Tier 2 Same-Field Review ({tier2_count})</button>
-    <button class="filter-btn" onclick="filterCards('high', this)">High ({s["high_severity_matches"]})</button>
-    <button class="filter-btn" onclick="filterCards('medium', this)">Medium ({s["medium_severity_matches"]})</button>
-    <button class="filter-btn" onclick="filterCards('cross-paper', this)">Cross-Paper ({s["cross_paper_matches"]})</button>
+    <button class="filter-btn active" onclick="filterCards('all', this)"><span data-i18n="flt_all">All</span> ({len(report.matches)})</button>
+    <button class="filter-btn filter-tier1" onclick="filterCards('tier1_anomaly', this)"><span data-i18n="flt_tier1">Tier 1 Anomalies</span> ({tier1_count})</button>
+    <button class="filter-btn filter-tier2" onclick="filterCards('tier2_same_field_review', this)"><span data-i18n="flt_tier2">Tier 2 Same-Field Review</span> ({tier2_count})</button>
+    <button class="filter-btn" onclick="filterCards('high', this)"><span data-i18n="flt_high">High</span> ({s["high_severity_matches"]})</button>
+    <button class="filter-btn" onclick="filterCards('medium', this)"><span data-i18n="flt_medium">Medium</span> ({s["medium_severity_matches"]})</button>
+    <button class="filter-btn" onclick="filterCards('cross-paper', this)"><span data-i18n="flt_cross">Cross-Paper</span> ({s["cross_paper_matches"]})</button>
   </div>
 
   <main id="findings-list">
@@ -1036,13 +1051,15 @@ def export_html_report(
   {cm_section}
 </div>
 
+<div class="fs-tooltip" id="fs-tooltip" role="tooltip" aria-hidden="true"></div>
+
 <div class="pdf-lightbox" id="pdf-lightbox" onclick="if (event.target === this) closePdfLightbox()">
   <div class="pdf-lb-bar">
     <div class="pdf-lb-title" id="pdf-lb-title">Original PDF Page</div>
     <div class="pdf-lb-actions">
-      <button class="btn" id="pdf-lb-zoom-btn" onclick="toggleLightboxZoom()">&#128269; Toggle Zoom</button>
-      <a class="btn" id="pdf-lb-open-link" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;">&#128196; Open PDF &#8599;</a>
-      <button class="btn" onclick="closePdfLightbox()">&#10005; Close (Esc)</button>
+      <button class="btn" id="pdf-lb-zoom-btn" data-i18n="lb_zoom" onclick="toggleLightboxZoom()">&#128269; Toggle Zoom</button>
+      <a class="btn" id="pdf-lb-open-link" data-i18n="open_pdf_short" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;">&#128196; Open PDF &#8599;</a>
+      <button class="btn" data-i18n="lb_close" onclick="closePdfLightbox()">&#10005; Close (Esc)</button>
     </div>
   </div>
   <div class="pdf-lb-stage" id="pdf-lb-stage"></div>
@@ -1053,12 +1070,336 @@ const REPORT_DATA = {report_json_escaped};
 const PDF_PAGES = {pdf_pages_json_escaped};
 const BLINK_TIMERS = {{}};
 const COMPARE_MODES = {{}};
+let CURRENT_LANG = 'en';
+
+const I18N = {{
+  en: {{
+    hero_title: 'FigSleuth Forensic Screening Report',
+    generated_lbl: 'Generated',
+    offline_mode: 'Offline Zero-Upload Mode',
+    btn_json: 'Download JSON',
+    btn_csv: 'Download CSV',
+    lang_btn: '🌐 切换中文',
+    disclaimer: '<strong>Research Integrity Notice:</strong> ' + {json.dumps(html.escape(report.disclaimer), ensure_ascii=False)},
+    guide_summary: '📖 How to Read This Report (30-Second Quick Guide)',
+    guide_step1: '<strong>1. Start with Tier 1 Anomalies</strong>Click <b>Tier 1 Anomalies</b> below first: these involve cropping, rotation, flipping, scaling, or cross-figure/cross-paper reuse. <b>Tier 2</b> cards are same-figure 1:1 overlaps (often legitimate colocalization or time-lapse) — just verify against the caption.',
+    guide_step2: '<strong>2. Locate Directly in the Original PDF</strong>Click <b>📍 Locate in Original PDF</b> (or the <b>Original PDF Page</b> tab) to see Panel A (Green) and Panel B (Red) highlighted on the full journal page, or click <b>Open PDF p.X ↗</b> to jump straight to that page.',
+    guide_step3: '<strong>3. Confirm Visually with Auto-Blink / Curtain Wipe</strong>Hit <b>▶ Auto-Blink</b>: if cells/bands stay locked still while the border flashes Green ↔ Red (and <b>Warped ZNCC &gt; 0.75</b>), the aligned regions match pixel-for-pixel. Switch to <b>Curtain Split Wipe</b> to slide across seamless boundaries.',
+    guide_tip_bar: '💡 <b>Tip:</b> Hover over any underlined metric (<code>Warped ZNCC</code>, <code>Grad-NCC</code>, <code>Overlap</code>, etc.) or Tier/Method badge for an instant plain-language explanation, or click <b>🌐 切换中文</b> above to switch languages anytime.',
+    stat_files: 'Files Scanned',
+    stat_segmented: 'Panels Segmented',
+    stat_screened: 'Bio Panels Screened',
+    stat_charts: 'Charts Filtered',
+    stat_tier1: 'Tier 1 Anomalies',
+    stat_tier1_sub: 'HIGH',
+    stat_tier2: 'Tier 2 Same-Field',
+    stat_tier2_sub: 'Verify Caption',
+    stat_runtime: 'Total Runtime',
+    flt_all: 'All',
+    flt_tier1: 'Tier 1 Anomalies',
+    flt_tier2: 'Tier 2 Same-Field Review',
+    flt_high: 'High',
+    flt_medium: 'Medium',
+    flt_cross: 'Cross-Paper',
+    badge_tier1: 'Tier 1 · Anomaly',
+    badge_tier2: 'Tier 2 · Same-Field Review',
+    badge_cross_paper: 'Cross-Paper',
+    badge_within_paper: 'Within-Paper',
+    badge_copymove: 'Experimental Intra-Panel Copy-Move',
+    btn_locate_pdf: '📍 Locate in Original PDF',
+    open_pdf_short: '📄 Open PDF ↗',
+    click_to_zoom: '🔍 Click to Zoom',
+    context_label: 'Caption / Label Context:',
+    caption_excerpt: 'Figure Caption Excerpt',
+    m_inliers: 'Inliers',
+    m_zncc: 'Warped ZNCC',
+    m_grad_ncc: 'Grad-NCC',
+    m_ssim: 'SSIM',
+    m_overlap: 'Overlap',
+    m_scale: 'Scale',
+    m_rot: 'Rot',
+    m_patch_zncc: 'Patch ZNCC',
+    m_displacement: 'Displacement',
+    tab_blink: 'Blink & Overlay Comparator',
+    tab_pdf: '📄 Original PDF Page',
+    tab_side: 'Side-by-Side ROIs',
+    tab_lines: 'Keypoint Match Lines',
+    tab_diff: 'Aligned Structural Diff',
+    mode_fade: 'Opacity / Blink',
+    mode_wipe: 'Curtain Split Wipe',
+    slider_a: 'Panel A',
+    slider_b: 'Warped B',
+    btn_blink_start: '▶ Auto-Blink',
+    btn_blink_stop: '◼ Stop Blink',
+    speed_fast: 'Fast (0.35s)',
+    speed_med: 'Medium (0.6s)',
+    speed_slow: 'Slow (1.0s)',
+    btn_show_a: 'Show A',
+    btn_show_b: 'Show Warped B',
+    orig_b_title: 'Original Panel B (Before Alignment)',
+    orig_b_transform: 'Transform applied to align B → A:',
+    orig_b_tip: 'If cells stay locked still during Auto-Blink while the frame flashes Green ↔ Red, the aligned regions match pixel-for-pixel.',
+    side_a_cap: 'Panel A (Green ROI)',
+    side_b_cap: 'Panel B (Red ROI)',
+    diff_hint: 'Normalized structural difference inside the geometrically aligned ROI (darker = closer pixel structure, brighter yellow = divergence).',
+    pdf_hint_same: 'Both <span class="dot dot-green"></span><strong>Panel A</strong> and <span class="dot dot-red"></span><strong>Panel B</strong> are highlighted directly on the same original PDF page (dashed box = segmented panel, solid polygon = matched region). Click page to zoom.',
+    pdf_hint_dual: 'Exact source PDF pages with <span class="dot dot-green"></span><strong>Panel A</strong> and <span class="dot dot-red"></span><strong>Panel B</strong> highlighted (dashed box = panel, solid polygon = matched region). Click either page to zoom in and read figure captions.',
+    pdf_unavailable: 'Original PDF page preview is unavailable (input was a standalone raster image or source PDF could not be opened locally).',
+    empty_notice: 'No cross-panel figure overlaps exceeded the forensic verification thresholds.',
+    cm_heading: 'Experimental Intra-Panel Copy-Move Findings',
+    lb_zoom: '🔍 Toggle Zoom',
+    lb_close: '✕ Close (Esc)',
+    hud_a: '● PANEL A (Original)',
+    hud_b: '● WARPED PANEL B (Aligned)',
+    hud_blend: '◐ BLEND: {{a}}% Panel A / {{b}}% Warped B',
+    hud_wipe: 'CURTAIN WIPE: Left = Panel A | Right = Warped B ({{v}}%)',
+    open_pdf_page: '📄 Open PDF p.{{p}} ↗',
+    hint_prefix: 'Context: ',
+  }},
+  zh: {{
+    hero_title: 'FigSleuth 生物医学图像取证初筛报告',
+    generated_lbl: '生成时间',
+    offline_mode: '100% 本地离线零上传模式',
+    btn_json: '下载 JSON',
+    btn_csv: '下载 CSV',
+    lang_btn: '🌐 Switch to EN',
+    disclaimer: '<strong>科研诚信声明：</strong>FigSleuth 仅用于自动化图像异常初筛与人工复核辅助。检出的视觉重叠可能源于合法实验对照、排版失误或软件渲染伪影，<b>绝不构成</b>自动化的学术不端判定。',
+    guide_summary: '📖 30 秒看懂本报告（新手速览指南）',
+    guide_step1: '<strong>1. 优先点红色「一级高危异常」</strong>先点下方红色筛选钮：这类结果涉及局部裁剪、旋转、镜像、缩放或跨图/跨论文撞图。<b>黄色二级卡片</b>是同图 1:1 原位重叠（常见于合法共定位或延时拍摄），核对图注即可放过。',
+    guide_step2: '<strong>2. 一键定位回原文 PDF 页面</strong>点击卡片右上角 <b>📍 定位原文 PDF</b>（或切到 <b>原文 PDF 定位</b> 标签页），即可直接在完整论文页上看清绿框 A、红框 B 与整段图注；也可点 <b>打开原 PDF 第 X 页 ↗</b> 直达本地原文。',
+    guide_step3: '<strong>3. 用自动闪视 / 卷帘对比肉眼实锤</strong>点击 <b>▶ 自动闪视</b>：如果外框绿↔红狂闪，但画面里的细胞/条带纹丝不动像焊死了一样（且 <b>对齐相关性 &gt; 0.75</b>），即为像素级重合！切到 <b>卷帘左右对比</b> 可拖蓝线核对无缝边界。',
+    guide_tip_bar: '💡 <b>小贴士：</b>把鼠标停在任意带虚线下划线的指标（如 <code>对齐相关性</code>、<code>边缘梯度相关性</code>、<code>重叠比例</code>）或分级徽章上，即可弹出大白话解释；随时可点右上角 <b>🌐 Switch to EN</b> 切回英文版。',
+    stat_files: '扫描文件数',
+    stat_segmented: '拆分总子图',
+    stat_screened: '生物图筛查',
+    stat_charts: '已过滤图表',
+    stat_tier1: '一级高危异常',
+    stat_tier1_sub: '高危',
+    stat_tier2: '二级同图复核',
+    stat_tier2_sub: '请核对图注',
+    stat_runtime: '总耗时',
+    flt_all: '全部结果',
+    flt_tier1: '一级高危异常',
+    flt_tier2: '二级同图原位复核',
+    flt_high: '高危',
+    flt_medium: '中危',
+    flt_cross: '跨论文复用',
+    badge_tier1: '一级 · 高危异常',
+    badge_tier2: '二级 · 同图原位复核',
+    badge_cross_paper: '跨论文复用',
+    badge_within_paper: '同篇论文',
+    badge_copymove: '实验性 · 单图内部复制粘贴',
+    btn_locate_pdf: '📍 定位原文 PDF',
+    open_pdf_short: '📄 打开原 PDF ↗',
+    click_to_zoom: '🔍 点击全屏放大',
+    context_label: '图注与标签上下文：',
+    caption_excerpt: '展开原文图注摘录',
+    m_inliers: '几何锚点数',
+    m_zncc: '对齐相关性',
+    m_grad_ncc: '边缘梯度相关性',
+    m_ssim: '结构相似度',
+    m_overlap: '重叠比例',
+    m_scale: '缩放倍率',
+    m_rot: '旋转角度',
+    m_patch_zncc: '局部相关性',
+    m_displacement: '位移距离',
+    tab_blink: '闪视与叠加对比',
+    tab_pdf: '📄 原文 PDF 定位',
+    tab_side: '原图并排对比',
+    tab_lines: '特征点连线',
+    tab_diff: '对齐结构差异图',
+    mode_fade: '透明度 / 闪视',
+    mode_wipe: '卷帘左右对比',
+    slider_a: 'Panel A',
+    slider_b: '对齐后 B',
+    btn_blink_start: '▶ 自动闪视',
+    btn_blink_stop: '◼ 停止闪视',
+    speed_fast: '快速 (0.35秒)',
+    speed_med: '适中 (0.6秒)',
+    speed_slow: '慢速 (1.0秒)',
+    btn_show_a: '仅看 A',
+    btn_show_b: '仅看对齐 B',
+    orig_b_title: 'Panel B 原图（未掰正对齐前）',
+    orig_b_transform: '算法将 B 对齐到 A 所用的几何变换：',
+    orig_b_tip: '点击「自动闪视」时，若外框在绿↔红之间切换而细胞/条带位置纹丝不动，则说明重合区达到像素级一致。',
+    side_a_cap: 'Panel A（绿框为重合区域）',
+    side_b_cap: 'Panel B（红框为重合区域）',
+    diff_hint: '几何对齐重合区的归一化结构差异图（颜色越黑越一致，亮黄色代表后期改动、不同染色通道或文字覆盖差异）。',
+    pdf_hint_same: '<span class="dot dot-green"></span><strong>Panel A</strong> 与 <span class="dot dot-red"></span><strong>Panel B</strong> 位于同一 PDF 页面（虚线框 = 拆分出的子图，实线多边形 = 精确重合区）。点击整页可全屏放大查看小字图注。',
+    pdf_hint_dual: '以下为两张子图对应的原文 PDF 页面：<span class="dot dot-green"></span><strong>Panel A</strong> 与 <span class="dot dot-red"></span><strong>Panel B</strong>（虚线框 = 子图，实线多边形 = 精确重合区）。点击任意一页可全屏放大核对图注。',
+    pdf_unavailable: '无法生成原文 PDF 页面预览（输入为独立图片文件，或本地原始 PDF 文件不可访问）。',
+    empty_notice: '未检出超过取证验证阈值的跨子图重叠异常。',
+    cm_heading: '实验性 · 单图内部复制粘贴检出',
+    lb_zoom: '🔍 切换放大',
+    lb_close: '✕ 关闭 (Esc)',
+    hud_a: '● PANEL A（原图）',
+    hud_b: '● 对齐后的 PANEL B',
+    hud_blend: '◐ 叠加混合：{{a}}% Panel A / {{b}}% 对齐 B',
+    hud_wipe: '卷帘对比：左侧 = Panel A | 右侧 = 对齐 B ({{v}}%)',
+    open_pdf_page: '📄 打开原 PDF 第 {{p}} 页 ↗',
+    hint_prefix: '上下文线索：',
+  }}
+}};
+
+const HINT_LABELS = {{
+  en: {{
+    colocalization: 'Colocalization',
+    timelapse: 'Time-Lapse',
+    spatial_multigene: 'Spatial Multi-Gene',
+    multichannel: 'Multichannel',
+    zoom_inset: 'Zoom Inset',
+  }},
+  zh: {{
+    colocalization: '荧光共定位',
+    timelapse: '延时拍摄',
+    spatial_multigene: '空间多基因映射',
+    multichannel: '多通道分图',
+    zoom_inset: '局部放大插图',
+  }}
+}};
+
+const TIPS = {{
+  en: {{
+    inliers: ['Inliers (Geometric Anchors)', 'Number of RANSAC-verified matching visual landmarks between Panel A and Panel B. More anchors (e.g., >30) = stronger geometric proof.'],
+    zncc: ['Warped ZNCC (Aligned Pixel Correlation)', 'Pixel correlation (-1 to 1) after warping Panel B onto Panel A. >0.75 is strongly suspicious; >0.90 is near pixel-identical.'],
+    grad_ncc: ['Grad-NCC (Edge & Texture Correlation)', 'Compares cell/band boundaries rather than raw brightness — stays high even after contrast stretching, gamma, or exposure edits.'],
+    ssim: ['SSIM (Structural Similarity)', 'Structural Similarity Index (0 to 1) combining luminance, contrast, and local texture inside the aligned overlap region.'],
+    overlap: ['Overlap Ratio', 'Share of panel area overlapping after alignment. Partial overlaps (20%–75%) are a classic sign of cropping one photo into multiple panels.'],
+    scale: ['Relative Scale Factor', 'Zoom ratio needed to map Panel B onto Panel A (1.00× = unscaled; >1.15× or <0.85× indicates resizing/magnification).'],
+    rot: ['Rotation Angle', 'Degrees Panel B was rotated to match Panel A (±90° / ±180° rotations are frequent disguised reuse transforms).'],
+    patch_zncc: ['Patch ZNCC', 'Normalized pixel correlation between the two duplicated patches inside the same image (>0.80 strongly suspicious).'],
+    displacement: ['Displacement Distance', 'Pixel distance separating the duplicated source and target regions within the same panel.'],
+    tier1: ['Tier 1 · High-Suspicion Anomaly', 'Involves cropping, rotation, flipping, scaling, cross-figure/cross-paper reuse, or dense Western blot overlap. Prioritize reviewing these first!'],
+    tier2: ['Tier 2 · Same-Figure Identical Field', 'Same-figure unrotated near-1:1 overlap (often legitimate colocalization, time-lapse, or spatial multi-gene maps). Verify against the caption.'],
+    sift: ['RootSIFT Affine Engine', 'Local keypoint + RANSAC similarity/affine matcher covering rotation, flipping, scaling, and partial crops on microscopy & histology.'],
+    wb_dense: ['WB Dense NCC Engine', 'Keypoint-free multi-scale 4-orientation template + gradient + membrane-grain matcher built for smooth low-texture Western blot strips.'],
+    bio_screened: ['Bio Panels Screened', 'Microscopy, histology, pathology, and Western blot panels retained after automatically filtering out bar charts and vector schematics.'],
+    charts_filtered: ['Charts Filtered', 'Statistical plots, axes, diagrams, and rotated text boxes automatically skipped to suppress false alarms.'],
+  }},
+  zh: {{
+    inliers: ['几何锚点数 (Inliers)', '两张子图间通过 RANSAC 几何一致性验证的特征点对数。锚点越多（如 >30），说明底图同源证据越扎实。'],
+    zncc: ['对齐后像素相关性 (Warped ZNCC)', '把 Panel B 按几何变换“掰正”叠到 Panel A 后的像素相关性（-1 到 1）。>0.75 高度可疑，>0.90 几乎像素级一致！'],
+    grad_ncc: ['边缘梯度相关性 (Grad-NCC)', '只比对细胞轮廓与条带边缘纹理，不受调亮、调暗或拉对比度影响，专防“调色洗图”。'],
+    ssim: ['结构相似度 (SSIM)', '综合评估对齐重叠区内的亮度、对比度与局部结构一致性（0 到 1，越接近 1 越像）。'],
+    overlap: ['重叠面积占比 (Overlap)', '两图对齐后重合区占子图面积的比例。20%–75% 的局部重叠往往比 100% 更反常（典型“一图切两半冒充不同组”）。'],
+    scale: ['相对缩放倍率 (Scale)', '把 B 图对齐到 A 图所需的放大/缩小倍数（1.00× 表示原比例，偏离较大说明经过缩放）。'],
+    rot: ['旋转角度 (Rotation)', '把 B 图对齐到 A 图所需旋转的角度（±90° 或 ±180° 旋转是常见隐蔽套图手法）。'],
+    patch_zncc: ['局部区域相关性 (Patch ZNCC)', '同一张子图内部两块疑似复制粘贴区域的像素相关性（>0.80 需重点人工核查）。'],
+    displacement: ['复制位移距离', '单图内部源区域与目标复制区域之间的像素距离。'],
+    tier1: ['一级 · 高危异常（优先复核）', '涉及局部裁剪、旋转、镜像翻转、缩放、跨图/跨论文撞图或 Western Blot 条带复用，正常实验极少如此巧合。'],
+    tier2: ['二级 · 同图原位复核', '同一张大图内未旋转、未镜像的 1:1 全框重合（常为合法的荧光共定位、延时摄影或空间多基因染色），对照图注确认即可。'],
+    sift: ['RootSIFT 几何匹配引擎', '基于局部关键点与 RANSAC 仿射验证，专抓显微镜、免疫组化、病理切片的裁剪、旋转、镜像与缩放复用。'],
+    wb_dense: ['WB 密集条带专用引擎', '无需特征点，采用多尺度 4 方向密集模板 + 梯度 + 膜底纹联合比对，专克低纹理平滑 Western Blot 条带复用。'],
+    bio_screened: ['参与筛查的生物图像', '自动剔除柱状图、折线图与纯矢量示意图后，进入图像取证比对的显微镜、病理与条带子图数。'],
+    charts_filtered: ['已自动过滤的统计图表', '自动跳过的统计图、坐标轴与纯文字标签块，用于大幅压低误报噪音。'],
+  }}
+}};
+
+function t(key) {{
+  return (I18N[CURRENT_LANG] && I18N[CURRENT_LANG][key]) || I18N.en[key] || key;
+}}
+
+function applyLanguage(lang) {{
+  CURRENT_LANG = (lang === 'zh') ? 'zh' : 'en';
+  document.documentElement.lang = (CURRENT_LANG === 'zh') ? 'zh-CN' : 'en';
+  try {{ localStorage.setItem('figsleuth_lang', CURRENT_LANG); }} catch (_) {{}}
+
+  const langBtn = document.getElementById('lang-toggle-btn');
+  if (langBtn) langBtn.textContent = t('lang_btn');
+
+  document.querySelectorAll('[data-i18n]').forEach(el => {{
+    const k = el.dataset.i18n;
+    if (k && I18N[CURRENT_LANG][k] !== undefined) el.textContent = I18N[CURRENT_LANG][k];
+  }});
+  document.querySelectorAll('[data-i18n-html]').forEach(el => {{
+    const k = el.dataset.i18nHtml;
+    if (k && I18N[CURRENT_LANG][k] !== undefined) el.innerHTML = I18N[CURRENT_LANG][k];
+  }});
+  document.querySelectorAll('[data-i18n-page]').forEach(el => {{
+    const pg = el.dataset.i18nPage;
+    el.textContent = t('open_pdf_page').replace('{{p}}', pg);
+  }});
+  document.querySelectorAll('[data-hint-key]').forEach(el => {{
+    const hk = el.dataset.hintKey;
+    const lbl = (HINT_LABELS[CURRENT_LANG] && HINT_LABELS[CURRENT_LANG][hk]) || hk;
+    el.textContent = t('hint_prefix') + lbl;
+  }});
+  document.querySelectorAll('[data-fid]').forEach(el => {{
+    const fid = el.dataset.fid;
+    if (el.id === fid + '-blink-btn') {{
+      el.textContent = BLINK_TIMERS[fid] ? t('btn_blink_stop') : t('btn_blink_start');
+    }} else if (el.id === fid + '-stage') {{
+      const slider = document.getElementById(fid + '-slider');
+      if (slider) applySliderVisual(fid, slider.value);
+    }}
+  }});
+}}
+
+function toggleLanguage() {{
+  applyLanguage(CURRENT_LANG === 'en' ? 'zh' : 'en');
+}}
+
+let ACTIVE_TIP_TARGET = null;
+function showTooltipFor(target) {{
+  const tipEl = document.getElementById('fs-tooltip');
+  const tipKey = target && target.dataset ? target.dataset.tip : null;
+  if (!tipEl || !tipKey) return;
+  const entry = (TIPS[CURRENT_LANG] && TIPS[CURRENT_LANG][tipKey]) || TIPS.en[tipKey];
+  if (!entry) return;
+  ACTIVE_TIP_TARGET = target;
+  tipEl.innerHTML = '<div class="tt-title">' + entry[0] + '</div><div>' + entry[1] + '</div>';
+  tipEl.classList.add('show');
+  tipEl.setAttribute('aria-hidden', 'false');
+  const rect = target.getBoundingClientRect();
+  const tw = tipEl.offsetWidth;
+  const th = tipEl.offsetHeight;
+  let left = rect.left + rect.width / 2 - tw / 2;
+  left = Math.max(10, Math.min(window.innerWidth - tw - 10, left));
+  let top = rect.top - th - 10;
+  if (top < 10) top = rect.bottom + 10;
+  tipEl.style.left = Math.round(left) + 'px';
+  tipEl.style.top = Math.round(top) + 'px';
+}}
+
+function hideTooltip() {{
+  ACTIVE_TIP_TARGET = null;
+  const tipEl = document.getElementById('fs-tooltip');
+  if (tipEl) {{
+    tipEl.classList.remove('show');
+    tipEl.setAttribute('aria-hidden', 'true');
+  }}
+}}
 
 document.addEventListener('DOMContentLoaded', () => {{
   document.querySelectorAll('img.pdf-page-img[data-pdf-key]').forEach(img => {{
     const src = PDF_PAGES[img.dataset.pdfKey];
     if (src) img.src = src;
   }});
+
+  document.addEventListener('mouseover', (e) => {{
+    const target = e.target.closest('.has-tip[data-tip]');
+    if (target) showTooltipFor(target);
+  }});
+  document.addEventListener('mouseout', (e) => {{
+    if (!ACTIVE_TIP_TARGET) return;
+    const target = e.target.closest('.has-tip[data-tip]');
+    if (target && (!e.relatedTarget || !target.contains(e.relatedTarget))) hideTooltip();
+  }});
+  document.addEventListener('focusin', (e) => {{
+    const target = e.target.closest('.has-tip[data-tip]');
+    if (target) showTooltipFor(target);
+  }});
+  document.addEventListener('focusout', (e) => {{
+    const target = e.target.closest('.has-tip[data-tip]');
+    if (target) hideTooltip();
+  }});
+  window.addEventListener('scroll', hideTooltip, true);
+
+  let savedLang = null;
+  try {{ savedLang = localStorage.getItem('figsleuth_lang'); }} catch (_) {{}}
+  if (savedLang === 'zh' || savedLang === 'en') {{
+    applyLanguage(savedLang);
+  }}
 }});
 
 function openPdfTab(fid) {{
@@ -1117,7 +1458,7 @@ function stopBlink(fid) {{
   const btn = document.getElementById(fid + '-blink-btn');
   if (btn) {{
     btn.classList.remove('blinking');
-    btn.innerHTML = '&#9654; Auto-Blink';
+    btn.textContent = t('btn_blink_start');
   }}
 }}
 
@@ -1164,22 +1505,22 @@ function applySliderVisual(fid, val) {{
     wipe.style.left = v + '%';
     stage.dataset.layer = 'blend';
     hud.className = 'blink-hud hud-blend';
-    hud.textContent = 'CURTAIN WIPE: Left = Panel A | Right = Warped B (' + v + '%)';
+    hud.textContent = t('hud_wipe').replace('{{v}}', v);
   }} else {{
     ov.style.clipPath = 'none';
     ov.style.opacity = (v / 100).toFixed(2);
     if (v <= 2) {{
       stage.dataset.layer = 'a';
       hud.className = 'blink-hud hud-a';
-      hud.innerHTML = '&#9679; PANEL A (Original)';
+      hud.textContent = t('hud_a');
     }} else if (v >= 98) {{
       stage.dataset.layer = 'b';
       hud.className = 'blink-hud hud-b';
-      hud.innerHTML = '&#9679; WARPED PANEL B (Aligned)';
+      hud.textContent = t('hud_b');
     }} else {{
       stage.dataset.layer = 'blend';
       hud.className = 'blink-hud hud-blend';
-      hud.innerHTML = '&#9680; BLEND: ' + (100 - v) + '% Panel A / ' + v + '% Warped B';
+      hud.textContent = t('hud_blend').replace('{{a}}', 100 - v).replace('{{b}}', v);
     }}
   }}
 }}
@@ -1223,7 +1564,7 @@ function toggleBlink(fid) {{
   }}
   const btn = document.getElementById(fid + '-blink-btn');
   btn.classList.add('blinking');
-  btn.innerHTML = '&#9724; Stop Blink';
+  btn.textContent = t('btn_blink_stop');
   _startBlinkInterval(fid);
 }}
 
