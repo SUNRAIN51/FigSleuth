@@ -9,7 +9,7 @@
 [![Version](https://img.shields.io/badge/version-0.3.0-0ea5e9.svg)](pyproject.toml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
-[![CI](https://img.shields.io/badge/CI-57%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
+[![CI](https://img.shields.io/badge/CI-58%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
 [![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20Server-a855f7.svg)](#3-mcp-server-接入antigravity--claude-code--cursor)
 
 [English](README.md) | **简体中文**
@@ -33,7 +33,7 @@
   - **Tier 1（`tier1_anomaly` · 高可疑异常）**：跨论文、跨图、旋转（`> 5°`）、镜像、局部平移裁剪（`overlap < 78%`）、缩放跳变或 WB 密集匹配；
   - **Tier 2（`tier2_same_field_review` · 同图原位复核）**：同图、未旋转、未镜像的 1:1 全框重合（如灰阶共定位通道对照、延时帧），自动附带图注上下文提示；
   - 投稿前 CI 门禁 `--fail-on-high` 仅对 **Tier-1 HIGH** 触发退出码 2，10 篇巨型 *PLoS Biology* 干净顶刊 **9/10 直接零拦截通过**！
-- **升级交互式离线 HTML 报告 & 上下文增强 VLM 精排（`report.py` / `vlm_critic.py`）**：新增 Tier 1 / Tier 2 KPI 卡片与筛选按钮、`RootSIFT Affine / WB Dense NCC` 方法徽章、提取子图标签筹码、可折叠图注摘要、扩展 CSV 字段，并将图注与标签直接注入 `--vlm` 精排（6 类结构化语义结论）。
+- **升级交互式离线 HTML 报告 & 原文 PDF 高亮定位（`report.py` / `vlm_critic.py`）**：新增 **Original PDF Page 原文页定位视图**（每页仅嵌入一次去重高清 PDF 原页 + 矢量 SVG 红绿子图框与精确重合多边形标注 + 点击全屏放大 Lightbox + 一键直达本地 PDF 对应页码 `Open PDF p.X ↗` 链接），外加顶部可折叠「30 秒看图指南」与指标悬停白话提示、Tier 1 / Tier 2 分级看板、`RootSIFT Affine / WB Dense NCC` 徽章、子图标签筹码、图注摘要与上下文增强 `--vlm` 精排。
 - **多核并行确定性提速**：在 `PMC12674569`（313 子图）上单线程 `27.3s → 12.6s`（**`2.16×` 提速**，输出 100% 比特级一致）。
 
 ---

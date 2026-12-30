@@ -18,6 +18,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pymupdf
 from PIL import Image
 
 from figsleuth.models import AuditReport, CopyMoveFinding, MatchFinding, Panel
@@ -233,6 +234,242 @@ def export_csv_report(report: AuditReport, out_path: str | Path) -> Path:
     return p
 
 
+def _pdf_jump_uri(source_path: str, page_num: int) -> str | None:
+    """Return a local file:// URI anchored to #page=N for PDF sources."""
+    if not source_path:
+        return None
+    p = Path(source_path)
+    if p.suffix.lower() != ".pdf":
+        return None
+    try:
+        resolved = p.expanduser().resolve()
+        return f"{resolved.as_uri()}#page={max(1, int(page_num))}"
+    except Exception:
+        return None
+
+
+def _collect_pdf_page_previews(
+    report: AuditReport,
+    panel_map: dict[str, Panel],
+    max_side: int = 1280,
+) -> tuple[dict[str, str], dict[tuple[str, int], dict[str, object]]]:
+    """Render each unique matched PDF page once as a compact JPEG for vector SVG overlays.
+
+    Returns:
+        pdf_pages_b64: mapping ``page_key -> data:image/jpeg;base64,...`` (embedded once in JS)
+        page_meta: mapping ``(source_path, page_num) -> {key, rect, uri}``
+    """
+    pages_by_file: dict[str, set[int]] = {}
+
+    def _register(panel: Panel | None) -> None:
+        if panel is None or not panel.source_path:
+            return
+        p = Path(panel.source_path)
+        if p.suffix.lower() != ".pdf" or not p.is_file():
+            return
+        pages_by_file.setdefault(panel.source_path, set()).add(int(panel.page_num))
+
+    for m in report.matches:
+        _register(panel_map.get(m.panel_a_id))
+        _register(panel_map.get(m.panel_b_id))
+    for cm in report.copy_moves:
+        _register(panel_map.get(cm.panel_id))
+
+    pdf_pages_b64: dict[str, str] = {}
+    page_meta: dict[tuple[str, int], dict[str, object]] = {}
+    key_counter = 0
+
+    for src_path in sorted(pages_by_file):
+        page_nums = sorted(pages_by_file[src_path])
+        try:
+            doc = pymupdf.open(src_path)
+        except Exception:
+            continue
+        try:
+            for page_num in page_nums:
+                if page_num < 1 or page_num > len(doc):
+                    continue
+                try:
+                    page = doc[page_num - 1]
+                    rect = page.rect
+                    longest = max(float(rect.width), float(rect.height), 1.0)
+                    zoom = min(2.0, max(0.8, float(max_side) / longest))
+                    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+                    rgb = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
+                        pix.height, pix.width, pix.n
+                    )[:, :, :3]
+                    buf = io.BytesIO()
+                    Image.fromarray(rgb).save(buf, format="JPEG", quality=84, optimize=True)
+                    b64 = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(
+                        "ascii"
+                    )
+                    key_counter += 1
+                    page_key = f"pdf_{key_counter}"
+                    pdf_pages_b64[page_key] = b64
+                    page_meta[(src_path, page_num)] = {
+                        "key": page_key,
+                        "rect": (
+                            float(rect.x0),
+                            float(rect.y0),
+                            float(rect.width),
+                            float(rect.height),
+                        ),
+                        "uri": _pdf_jump_uri(src_path, page_num),
+                    }
+                except Exception:
+                    continue
+        finally:
+            doc.close()
+
+    return pdf_pages_b64, page_meta
+
+
+def _build_pdf_overlay_svg(
+    page_rect: tuple[float, float, float, float],
+    highlights: list[dict[str, object]],
+) -> str:
+    """Build crisp vector SVG callouts locating Panel A/B and matched ROIs on a PDF page."""
+    rx0, ry0, rw, rh = page_rect
+    unit = max(rw, rh, 1.0) / 800.0
+    stroke_panel = 2.0 * unit
+    stroke_roi = 2.8 * unit
+    halo_w = 5.2 * unit
+    font_size = 11.5 * unit
+    pill_h = 18.0 * unit
+    pill_pad_x = 6.0 * unit
+
+    elems: list[str] = []
+    centers: list[tuple[float, float]] = []
+
+    for h_item in highlights:
+        panel = h_item.get("panel")
+        if not isinstance(panel, Panel) or panel.bbox_on_page is None:
+            continue
+        role = str(h_item.get("role", "A"))
+        label_text = str(h_item.get("label", f"Panel {role}"))
+        roi_poly = h_item.get("roi_polygon") or []
+
+        px0, py0, px1, py1 = panel.bbox_on_page
+        pw_pt = max(1.0, px1 - px0)
+        ph_pt = max(1.0, py1 - py0)
+        centers.append((0.5 * (px0 + px1), 0.5 * (py0 + py1)))
+
+        if role == "A":
+            stroke_hex = "#22c55e"
+            fill_rgba = "rgba(34,197,94,0.16)"
+            pill_bg = "#15803d"
+        else:
+            stroke_hex = "#f43f5e"
+            fill_rgba = "rgba(244,63,94,0.16)"
+            pill_bg = "#be123c"
+
+        # Panel bounding rectangle with white contrast halo + dashed colored border
+        elems.append(
+            f'<rect x="{px0:.2f}" y="{py0:.2f}" width="{pw_pt:.2f}" height="{ph_pt:.2f}" '
+            f'fill="{fill_rgba}" stroke="#ffffff" stroke-opacity="0.85" '
+            f'stroke-width="{stroke_panel + 1.6 * unit:.2f}" rx="{2.5 * unit:.2f}" />'
+        )
+        elems.append(
+            f'<rect x="{px0:.2f}" y="{py0:.2f}" width="{pw_pt:.2f}" height="{ph_pt:.2f}" '
+            f'fill="none" stroke="{stroke_hex}" stroke-width="{stroke_panel:.2f}" '
+            f'stroke-dasharray="{5.5 * unit:.1f},{3.0 * unit:.1f}" rx="{2.5 * unit:.2f}" />'
+        )
+
+        # Matched ROI polygon projected precisely inside the panel rectangle
+        if isinstance(roi_poly, list) and len(roi_poly) >= 3 and panel.width > 0 and panel.height > 0:
+            pts_str_parts: list[str] = []
+            for pt in roi_poly:
+                if not isinstance(pt, (list, tuple)) or len(pt) < 2:
+                    continue
+                vx = max(0.0, min(float(panel.width), float(pt[0])))
+                vy = max(0.0, min(float(panel.height), float(pt[1])))
+                mx = px0 + (vx / float(panel.width)) * pw_pt
+                my = py0 + (vy / float(panel.height)) * ph_pt
+                pts_str_parts.append(f"{mx:.2f},{my:.2f}")
+            if len(pts_str_parts) >= 3:
+                pts_attr = " ".join(pts_str_parts)
+                elems.append(
+                    f'<polygon points="{pts_attr}" fill="none" stroke="#ffffff" '
+                    f'stroke-opacity="0.82" stroke-width="{halo_w:.2f}" stroke-linejoin="round" />'
+                )
+                elems.append(
+                    f'<polygon points="{pts_attr}" fill="none" stroke="{stroke_hex}" '
+                    f'stroke-width="{stroke_roi:.2f}" stroke-linejoin="round" />'
+                )
+
+        # Floating pill tag above panel (or inside top-left if close to page top)
+        pill_w = max(54.0 * unit, len(label_text) * font_size * 0.62 + 2.0 * pill_pad_x)
+        tx = max(rx0 + 4.0 * unit, min(px0, rx0 + rw - pill_w - 4.0 * unit))
+        ty = py0 - pill_h - 4.0 * unit
+        if ty < ry0 + 4.0 * unit:
+            ty = min(ry0 + rh - pill_h - 4.0 * unit, py0 + 4.0 * unit)
+
+        elems.append(
+            f'<rect x="{tx:.2f}" y="{ty:.2f}" width="{pill_w:.2f}" height="{pill_h:.2f}" '
+            f'rx="{4.0 * unit:.2f}" fill="{pill_bg}" stroke="#ffffff" '
+            f'stroke-width="{1.2 * unit:.2f}" />'
+        )
+        elems.append(
+            f'<text x="{tx + pill_pad_x:.2f}" y="{ty + pill_h * 0.72:.2f}" '
+            f'fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" '
+            f'font-size="{font_size:.2f}" font-weight="700">{html.escape(label_text)}</text>'
+        )
+
+    # Dashed connector linking Panel A & Panel B when both reside on the same PDF page
+    if len(centers) == 2:
+        (cx1, cy1), (cx2, cy2) = centers
+        dist = ((cx2 - cx1) ** 2 + (cy2 - cy1) ** 2) ** 0.5
+        if dist >= 16.0 * unit:
+            connector = (
+                f'<line x1="{cx1:.2f}" y1="{cy1:.2f}" x2="{cx2:.2f}" y2="{cy2:.2f}" '
+                f'stroke="#ffffff" stroke-opacity="0.75" stroke-width="{3.4 * unit:.2f}" '
+                f'stroke-dasharray="{7.0 * unit:.1f},{4.5 * unit:.1f}" />'
+                f'<line x1="{cx1:.2f}" y1="{cy1:.2f}" x2="{cx2:.2f}" y2="{cy2:.2f}" '
+                f'stroke="#0ea5e9" stroke-width="{1.8 * unit:.2f}" '
+                f'stroke-dasharray="{7.0 * unit:.1f},{4.5 * unit:.1f}" />'
+                f'<circle cx="{cx1:.2f}" cy="{cy1:.2f}" r="{3.6 * unit:.2f}" fill="#22c55e" stroke="#ffffff" stroke-width="{1.2 * unit:.2f}" />'
+                f'<circle cx="{cx2:.2f}" cy="{cy2:.2f}" r="{3.6 * unit:.2f}" fill="#f43f5e" stroke="#ffffff" stroke-width="{1.2 * unit:.2f}" />'
+            )
+            elems.insert(0, connector)
+
+    return (
+        f'<svg class="pdf-overlay-svg" viewBox="{rx0:.2f} {ry0:.2f} {rw:.2f} {rh:.2f}" '
+        f'preserveAspectRatio="none" aria-hidden="true">{"".join(elems)}</svg>'
+    )
+
+
+def _render_pdf_figure_box(
+    meta: dict[str, object],
+    title_html: str,
+    svg_overlay: str,
+    zoom_title: str,
+) -> str:
+    """Wrap a PDF page image + vector SVG overlay into a clickable zoomable figure."""
+    page_key = str(meta["key"])
+    rx0, ry0, rw, rh = meta["rect"]  # type: ignore[misc]
+    uri = meta.get("uri")
+    jump_html = (
+        f' <a class="pdf-jump" href="{html.escape(str(uri))}" target="_blank" '
+        f'rel="noopener" onclick="event.stopPropagation()" '
+        f'title="Open local PDF directly at this page">Open PDF &#8599;</a>'
+        if uri
+        else ""
+    )
+    return (
+        f'<figure class="pdf-page-card">'
+        f'<figcaption class="pdf-page-cap"><span>{title_html}</span>{jump_html}</figcaption>'
+        f'<div class="pdf-canvas-box" style="aspect-ratio:{rw:.2f}/{rh:.2f};" '
+        f'data-zoom-title="{html.escape(zoom_title)}" '
+        f'data-pdf-uri="{html.escape(str(uri) if uri else "")}" '
+        f'onclick="openPdfLightbox(this)" title="Click to zoom full PDF page">'
+        f'<img class="pdf-page-img" data-pdf-key="{html.escape(page_key)}" alt="{html.escape(zoom_title)}" />'
+        f"{svg_overlay}"
+        f'<span class="pdf-zoom-badge">&#128269; Click to Zoom</span>'
+        f"</div>"
+        f"</figure>"
+    )
+
+
 def export_html_report(
     report: AuditReport,
     panel_map: dict[str, Panel],
@@ -241,6 +478,8 @@ def export_html_report(
     """Generate a single-file offline interactive HTML forensic report with Blink Comparator."""
     p = Path(out_path)
     p.parent.mkdir(parents=True, exist_ok=True)
+
+    pdf_pages_b64, pdf_page_meta = _collect_pdf_page_previews(report, panel_map)
 
     cards_html: list[str] = []
     for m in report.matches:
@@ -283,6 +522,113 @@ def export_html_report(
         labels_a_html = _render_panel_labels(m.labels_a)
         labels_b_html = _render_panel_labels(m.labels_b)
 
+        uri_a = _pdf_jump_uri(pa.source_path, m.page_a)
+        uri_b = _pdf_jump_uri(pb.source_path, m.page_b)
+        jump_a_html = (
+            f' <a class="pdf-jump" href="{html.escape(uri_a)}" target="_blank" rel="noopener" '
+            f'title="Open {html.escape(m.source_a)} at page {m.page_a}">&#128196; Open PDF p.{m.page_a} &#8599;</a>'
+            if uri_a
+            else ""
+        )
+        jump_b_html = (
+            f' <a class="pdf-jump" href="{html.escape(uri_b)}" target="_blank" rel="noopener" '
+            f'title="Open {html.escape(m.source_b)} at page {m.page_b}">&#128196; Open PDF p.{m.page_b} &#8599;</a>'
+            if uri_b
+            else ""
+        )
+
+        # Build Original PDF Page Context tab content (single page or side-by-side)
+        meta_a = pdf_page_meta.get((pa.source_path, int(pa.page_num)))
+        meta_b = pdf_page_meta.get((pb.source_path, int(pb.page_num)))
+        has_pdf_preview = meta_a is not None or meta_b is not None
+        if meta_a is not None and meta_b is not None and (
+            pa.source_path == pb.source_path and int(pa.page_num) == int(pb.page_num)
+        ):
+            svg_both = _build_pdf_overlay_svg(
+                meta_a["rect"],  # type: ignore[arg-type]
+                [
+                    {
+                        "role": "A",
+                        "panel": pa,
+                        "roi_polygon": m.roi_polygon_a,
+                        "label": "Panel A",
+                    },
+                    {
+                        "role": "B",
+                        "panel": pb,
+                        "roi_polygon": m.roi_polygon_b,
+                        "label": "Panel B",
+                    },
+                ],
+            )
+            pdf_pane_body = (
+                f'<p class="pdf-hint">Both <span class="dot dot-green"></span><strong>Panel A</strong> and '
+                f'<span class="dot dot-red"></span><strong>Panel B</strong> are highlighted directly on '
+                f'<strong>{html.escape(m.source_a)} &middot; Page {m.page_a}</strong> '
+                f'(dashed box = segmented panel, solid polygon = matched region). Click page to zoom.</p>'
+                f'<div class="pdf-single-wrap">'
+                + _render_pdf_figure_box(
+                    meta_a,
+                    f'{html.escape(m.source_a)} &middot; Page {m.page_a} (Panel A + Panel B)',
+                    svg_both,
+                    f'{m.finding_id} — {m.source_a} p.{m.page_a} (Panel A & Panel B)',
+                )
+                + "</div>"
+            )
+        elif has_pdf_preview:
+            page_cards: list[str] = []
+            if meta_a is not None:
+                svg_a = _build_pdf_overlay_svg(
+                    meta_a["rect"],  # type: ignore[arg-type]
+                    [
+                        {
+                            "role": "A",
+                            "panel": pa,
+                            "roi_polygon": m.roi_polygon_a,
+                            "label": "Panel A",
+                        }
+                    ],
+                )
+                page_cards.append(
+                    _render_pdf_figure_box(
+                        meta_a,
+                        f'<span class="dot dot-green"></span>Panel A &middot; {html.escape(m.source_a)} p.{m.page_a}',
+                        svg_a,
+                        f'{m.finding_id} — Panel A ({m.source_a} p.{m.page_a})',
+                    )
+                )
+            if meta_b is not None:
+                svg_b = _build_pdf_overlay_svg(
+                    meta_b["rect"],  # type: ignore[arg-type]
+                    [
+                        {
+                            "role": "B",
+                            "panel": pb,
+                            "roi_polygon": m.roi_polygon_b,
+                            "label": "Panel B",
+                        }
+                    ],
+                )
+                page_cards.append(
+                    _render_pdf_figure_box(
+                        meta_b,
+                        f'<span class="dot dot-red"></span>Panel B &middot; {html.escape(m.source_b)} p.{m.page_b}',
+                        svg_b,
+                        f'{m.finding_id} — Panel B ({m.source_b} p.{m.page_b})',
+                    )
+                )
+            pdf_pane_body = (
+                '<p class="pdf-hint">Exact source PDF pages with <span class="dot dot-green"></span><strong>Panel A</strong> '
+                'and <span class="dot dot-red"></span><strong>Panel B</strong> highlighted (dashed box = panel, solid polygon = matched region). '
+                'Click either page to zoom in and read figure captions.</p>'
+                f'<div class="pdf-dual-grid">{"".join(page_cards)}</div>'
+            )
+        else:
+            pdf_pane_body = (
+                '<div class="empty-box">Original PDF page preview is unavailable '
+                '(input was a standalone raster image or source PDF could not be opened locally).</div>'
+            )
+
         context_block = ""
         if m.context_note:
             context_block = (
@@ -315,6 +661,24 @@ def export_html_report(
             )
 
         fid = html.escape(m.finding_id)
+        locate_btn_html = (
+            f'<button class="ctrl-btn locate-btn" onclick="openPdfTab(\'{fid}\')" '
+            f'title="Show exact location of Panel A and Panel B on the original PDF page(s)">'
+            f'&#128205; Locate in Original PDF</button>'
+            if has_pdf_preview
+            else ""
+        )
+        pdf_tab_btn = (
+            f'<button class="tab-btn" data-tab="pdf" onclick="switchTab(\'{fid}\',\'pdf\',this)">&#128196; Original PDF Page</button>'
+            if has_pdf_preview
+            else ""
+        )
+        pdf_tab_pane = (
+            f'<div class="tab-pane" id="{fid}-pdf">{pdf_pane_body}</div>'
+            if has_pdf_preview
+            else ""
+        )
+
         cards_html.append(
             f"""
 <article class="card finding-card {card_tier_cls}" data-tier="{html.escape(m.alert_tier)}" data-method="{html.escape(m.detection_method)}" data-severity="{m.severity.value}" data-scope="{scope_tag}">
@@ -327,19 +691,20 @@ def export_html_report(
       {scope_badge}
       <span class="pill pill-cyan">{html.escape(m.transform_label)}</span>
       {hint_badge}
+      {locate_btn_html}
     </div>
     <div class="pair-meta">
-      <div><span class="dot dot-green"></span><strong>Panel A:</strong> {html.escape(m.source_a)} &middot; p.{m.page_a} &middot; <code>{html.escape(m.panel_a_id)}</code>{labels_a_html}</div>
-      <div><span class="dot dot-red"></span><strong>Panel B:</strong> {html.escape(m.source_b)} &middot; p.{m.page_b} &middot; <code>{html.escape(m.panel_b_id)}</code>{labels_b_html}</div>
+      <div><span class="dot dot-green"></span><strong>Panel A:</strong> {html.escape(m.source_a)} &middot; p.{m.page_a} &middot; <code>{html.escape(m.panel_a_id)}</code>{labels_a_html}{jump_a_html}</div>
+      <div><span class="dot dot-red"></span><strong>Panel B:</strong> {html.escape(m.source_b)} &middot; p.{m.page_b} &middot; <code>{html.escape(m.panel_b_id)}</code>{labels_b_html}{jump_b_html}</div>
     </div>
     <div class="metrics-bar">
-      <span>Inliers: <b>{m.inliers}</b></span>
-      <span>Warped ZNCC: <b>{m.warped_zncc:.3f}</b></span>
-      <span>Grad-NCC: <b>{m.warped_grad_ncc:.3f}</b></span>
-      <span>SSIM: <b>{m.warped_ssim:.3f}</b></span>
-      <span>Overlap: <b>{m.overlap_ratio * 100:.1f}%</b></span>
-      <span>Scale: <b>{0.5 * (m.scale_x + m.scale_y):.2f}&times;</b></span>
-      <span>Rot: <b>{m.rotation_deg:+.1f}&deg;</b></span>
+      <span title="Number of RANSAC-verified geometric keypoint correspondences (or dense WB grid points)">Inliers: <b>{m.inliers}</b></span>
+      <span title="Zero-mean normalized cross-correlation after warping Panel B onto Panel A (&gt;0.75 strong, &gt;0.90 near pixel-identical)">Warped ZNCC: <b>{m.warped_zncc:.3f}</b></span>
+      <span title="Sobel edge-gradient correlation after alignment — resists brightness/contrast manipulation">Grad-NCC: <b>{m.warped_grad_ncc:.3f}</b></span>
+      <span title="Structural Similarity Index inside the aligned overlap region (0 to 1)">SSIM: <b>{m.warped_ssim:.3f}</b></span>
+      <span title="Fraction of panel area overlapping after alignment (20%-75% often indicates partial cropping/shifting)">Overlap: <b>{m.overlap_ratio * 100:.1f}%</b></span>
+      <span title="Relative zoom/scale factor mapping Panel B onto Panel A">Scale: <b>{0.5 * (m.scale_x + m.scale_y):.2f}&times;</b></span>
+      <span title="Rotation angle applied to align Panel B onto Panel A">Rot: <b>{m.rotation_deg:+.1f}&deg;</b></span>
     </div>
     {context_block}
     {caption_block}
@@ -347,10 +712,11 @@ def export_html_report(
   </header>
 
   <div class="tabs">
-    <button class="tab-btn active" onclick="switchTab('{fid}','blink',this)">Blink &amp; Overlay Comparator</button>
-    <button class="tab-btn" onclick="switchTab('{fid}','side',this)">Side-by-Side ROIs</button>
-    <button class="tab-btn" onclick="switchTab('{fid}','lines',this)">Keypoint Match Lines</button>
-    <button class="tab-btn" onclick="switchTab('{fid}','diff',this)">Aligned Structural Diff</button>
+    <button class="tab-btn active" data-tab="blink" onclick="switchTab('{fid}','blink',this)">Blink &amp; Overlay Comparator</button>
+    {pdf_tab_btn}
+    <button class="tab-btn" data-tab="side" onclick="switchTab('{fid}','side',this)">Side-by-Side ROIs</button>
+    <button class="tab-btn" data-tab="lines" onclick="switchTab('{fid}','lines',this)">Keypoint Match Lines</button>
+    <button class="tab-btn" data-tab="diff" onclick="switchTab('{fid}','diff',this)">Aligned Structural Diff</button>
   </div>
 
   <div class="tab-pane active" id="{fid}-blink">
@@ -384,6 +750,8 @@ def export_html_report(
     </div>
   </div>
 
+  {pdf_tab_pane}
+
   <div class="tab-pane" id="{fid}-side">
     <div class="side-grid">
       <figure><figcaption><span class="dot dot-green"></span>Panel A (Green ROI)</figcaption><img src="{b64_ann_a}" alt="Annotated Panel A" /></figure>
@@ -410,6 +778,13 @@ def export_html_report(
             continue
         vis_cm = render_copy_move_visual(pan, cm)
         b64_cm = _encode_png_b64(vis_cm, max_side=720)
+        cm_uri = _pdf_jump_uri(pan.source_path, cm.page_num)
+        cm_jump = (
+            f' <a class="pdf-jump" href="{html.escape(cm_uri)}" target="_blank" rel="noopener">'
+            f'&#128196; Open PDF p.{cm.page_num} &#8599;</a>'
+            if cm_uri
+            else ""
+        )
         cm_html.append(
             f"""
 <article class="card">
@@ -420,7 +795,7 @@ def export_html_report(
       <span class="pill pill-amber">Experimental Intra-Panel Copy-Move</span>
     </div>
     <div class="pair-meta">
-      <div><strong>Panel:</strong> {html.escape(cm.source_name)} · p.{cm.page_num} · <code>{html.escape(cm.panel_id)}</code></div>
+      <div><strong>Panel:</strong> {html.escape(cm.source_name)} · p.{cm.page_num} · <code>{html.escape(cm.panel_id)}</code>{cm_jump}</div>
     </div>
     <div class="metrics-bar">
       <span>Inliers: <b>{cm.inliers}</b></span>
@@ -463,6 +838,7 @@ def export_html_report(
         ),
     )
     report_json_escaped = json.dumps(report.to_dict(), ensure_ascii=False).replace("</", "<\\/")
+    pdf_pages_json_escaped = json.dumps(pdf_pages_b64, ensure_ascii=False).replace("</", "<\\/")
 
     html_doc = f"""<!DOCTYPE html>
 <html lang="en">
@@ -567,7 +943,35 @@ def export_html_report(
   .side-grid figcaption {{ font-size: 0.82rem; color: var(--muted); margin-bottom: 8px; }}
   .side-grid img, .single-stage img {{ max-width: 100%; max-height: 440px; border-radius: 6px; }}
   .single-stage {{ text-align: center; background: #0a0f1d; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }}
-  .diff-hint {{ font-size: 0.82rem; color: var(--muted); margin: 0 0 8px; }}
+  .diff-hint, .pdf-hint {{ font-size: 0.82rem; color: var(--muted); margin: 0 0 10px; }}
+  .pdf-jump {{ display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; color: #7dd3fc; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); text-decoration: none; vertical-align: middle; }}
+  .pdf-jump:hover {{ background: rgba(56, 189, 248, 0.25); color: #fff; border-color: var(--cyan); }}
+  .locate-btn {{ margin-left: auto; border-color: rgba(56, 189, 248, 0.45); color: #bae6fd; }}
+  .locate-btn:hover {{ background: rgba(56, 189, 248, 0.2); color: #fff; border-color: var(--cyan); }}
+  .guide-details {{ background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 10px; padding: 10px 14px; margin-bottom: 18px; font-size: 0.84rem; }}
+  .guide-details summary {{ cursor: pointer; font-weight: 700; color: #bae6fd; user-select: none; }}
+  .guide-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 10px; }}
+  .guide-item {{ background: #0d1526; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; color: #cbd5e1; font-size: 0.81rem; }}
+  .guide-item strong {{ color: #fff; display: block; margin-bottom: 4px; }}
+  .pdf-single-wrap {{ display: flex; justify-content: center; }}
+  .pdf-single-wrap .pdf-page-card {{ max-width: 680px; width: 100%; }}
+  .pdf-dual-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }}
+  .pdf-page-card {{ margin: 0; background: #0a0f1d; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }}
+  .pdf-page-cap {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.81rem; color: var(--text); margin-bottom: 8px; font-weight: 600; }}
+  .pdf-canvas-box {{ position: relative; width: 100%; background: #fff; border-radius: 6px; overflow: hidden; cursor: zoom-in; border: 1px solid #334155; }}
+  .pdf-canvas-box:hover {{ border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }}
+  .pdf-page-img {{ display: block; width: 100%; height: 100%; object-fit: fill; }}
+  .pdf-overlay-svg {{ position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }}
+  .pdf-zoom-badge {{ position: absolute; right: 8px; bottom: 8px; background: rgba(15, 23, 42, 0.82); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.45); border-radius: 999px; padding: 2px 9px; font-size: 0.72rem; pointer-events: none; }}
+  .pdf-lightbox {{ display: none; position: fixed; inset: 0; z-index: 999; background: rgba(2, 6, 23, 0.90); backdrop-filter: blur(4px); flex-direction: column; padding: 18px 22px; }}
+  .pdf-lightbox.open {{ display: flex; }}
+  .pdf-lb-bar {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }}
+  .pdf-lb-title {{ font-weight: 700; font-size: 0.95rem; color: #f8fafc; }}
+  .pdf-lb-actions {{ display: flex; gap: 8px; align-items: center; }}
+  .pdf-lb-stage {{ flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 6px; }}
+  .pdf-lb-stage .pdf-canvas-box {{ height: 84vh; width: auto; max-width: 94vw; cursor: zoom-in; }}
+  .pdf-lb-stage.zoomed .pdf-canvas-box {{ height: auto; width: min(1240px, 145vw); max-width: none; cursor: zoom-out; }}
+  .pdf-lb-stage .pdf-zoom-badge {{ display: none; }}
   .empty-box {{ background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 36px; text-align: center; color: var(--muted); }}
   h2 {{ font-size: 1.2rem; margin: 28px 0 14px; }}
 </style>
@@ -586,6 +990,24 @@ def export_html_report(
   </div>
 
   <div class="disclaimer"><strong>Research Integrity Notice:</strong> {html.escape(report.disclaimer)}</div>
+
+  <details class="guide-details">
+    <summary>&#128214; How to Read This Report (30-Second Quick Guide / 30 秒看图指南)</summary>
+    <div class="guide-grid">
+      <div class="guide-item">
+        <strong>1. Start with Tier 1 Anomalies (红色卡片优先)</strong>
+        Click <b>Tier 1 Anomalies</b> below first: these involve cropping, rotation, flipping, scaling, or cross-figure/cross-paper reuse. <b>Tier 2</b> cards are same-figure 1:1 overlaps (often legitimate colocalization or time-lapse) — just verify against the caption.
+      </div>
+      <div class="guide-item">
+        <strong>2. Locate Directly in the Original PDF (一键定位原文)</strong>
+        Click <b>&#128205; Locate in Original PDF</b> (or the <b>Original PDF Page</b> tab) to see Panel A (Green) and Panel B (Red) highlighted on the full journal page, or click <b>Open PDF p.X &#8599;</b> to jump straight to that page.
+      </div>
+      <div class="guide-item">
+        <strong>3. Confirm Visually with Auto-Blink / Curtain Wipe (肉眼实锤)</strong>
+        Hit <b>&#9654; Auto-Blink</b>: if cells/bands stay locked still while the border flashes Green &harr; Red (and <b>Warped ZNCC &gt; 0.75</b>), the aligned regions match pixel-for-pixel. Switch to <b>Curtain Split Wipe</b> to slide across seamless boundaries.
+      </div>
+    </div>
+  </details>
 
   <section class="stats-grid">
     <div class="stat"><div class="k">Files Scanned</div><div class="v">{s["files_scanned"]}</div></div>
@@ -614,10 +1036,78 @@ def export_html_report(
   {cm_section}
 </div>
 
+<div class="pdf-lightbox" id="pdf-lightbox" onclick="if (event.target === this) closePdfLightbox()">
+  <div class="pdf-lb-bar">
+    <div class="pdf-lb-title" id="pdf-lb-title">Original PDF Page</div>
+    <div class="pdf-lb-actions">
+      <button class="btn" id="pdf-lb-zoom-btn" onclick="toggleLightboxZoom()">&#128269; Toggle Zoom</button>
+      <a class="btn" id="pdf-lb-open-link" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;">&#128196; Open PDF &#8599;</a>
+      <button class="btn" onclick="closePdfLightbox()">&#10005; Close (Esc)</button>
+    </div>
+  </div>
+  <div class="pdf-lb-stage" id="pdf-lb-stage"></div>
+</div>
+
 <script>
 const REPORT_DATA = {report_json_escaped};
+const PDF_PAGES = {pdf_pages_json_escaped};
 const BLINK_TIMERS = {{}};
 const COMPARE_MODES = {{}};
+
+document.addEventListener('DOMContentLoaded', () => {{
+  document.querySelectorAll('img.pdf-page-img[data-pdf-key]').forEach(img => {{
+    const src = PDF_PAGES[img.dataset.pdfKey];
+    if (src) img.src = src;
+  }});
+}});
+
+function openPdfTab(fid) {{
+  const pane = document.getElementById(fid + '-pdf');
+  if (!pane) return;
+  const card = pane.closest('.card');
+  const btn = card ? card.querySelector('.tab-btn[data-tab="pdf"]') : null;
+  if (btn) {{
+    switchTab(fid, 'pdf', btn);
+    pane.scrollIntoView({{behavior: 'smooth', block: 'nearest'}});
+  }}
+}}
+
+function openPdfLightbox(boxEl) {{
+  const lb = document.getElementById('pdf-lightbox');
+  const stage = document.getElementById('pdf-lb-stage');
+  const titleEl = document.getElementById('pdf-lb-title');
+  const linkEl = document.getElementById('pdf-lb-open-link');
+  if (!lb || !stage) return;
+  titleEl.textContent = boxEl.dataset.zoomTitle || 'Original PDF Page';
+  const uri = boxEl.dataset.pdfUri || '';
+  if (uri) {{
+    linkEl.href = uri;
+    linkEl.style.display = 'inline-block';
+  }} else {{
+    linkEl.style.display = 'none';
+  }}
+  stage.classList.remove('zoomed');
+  stage.innerHTML = '';
+  const clone = boxEl.cloneNode(true);
+  clone.removeAttribute('onclick');
+  clone.onclick = () => toggleLightboxZoom();
+  stage.appendChild(clone);
+  lb.classList.add('open');
+}}
+
+function toggleLightboxZoom() {{
+  const stage = document.getElementById('pdf-lb-stage');
+  if (stage) stage.classList.toggle('zoomed');
+}}
+
+function closePdfLightbox() {{
+  const lb = document.getElementById('pdf-lightbox');
+  if (lb) lb.classList.remove('open');
+}}
+
+document.addEventListener('keydown', (e) => {{
+  if (e.key === 'Escape') closePdfLightbox();
+}});
 
 function stopBlink(fid) {{
   if (BLINK_TIMERS[fid]) {{

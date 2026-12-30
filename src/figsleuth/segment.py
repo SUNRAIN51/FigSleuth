@@ -1058,6 +1058,22 @@ def segment_image_into_panels(
         if not skip:
             deduped_boxes.append(box)
 
+    def _project_to_page(
+        box_xyxy: tuple[int, int, int, int],
+    ) -> tuple[float, float, float, float] | None:
+        if extracted.bbox_on_page is None or w <= 0 or h <= 0:
+            return None
+        ex0, ey0, ex1, ey1 = extracted.bbox_on_page
+        sx = (ex1 - ex0) / float(w)
+        sy = (ey1 - ey0) / float(h)
+        bx0, by0, bx1, by1 = box_xyxy
+        return (
+            round(ex0 + bx0 * sx, 2),
+            round(ey0 + by0 * sy, 2),
+            round(ex0 + bx1 * sx, 2),
+            round(ey0 + by1 * sy, 2),
+        )
+
     panels: list[Panel] = []
     for idx, box in enumerate(deduped_boxes, start=1):
         refined = _strip_caption_bands(fg, box, config.min_panel_dim)
@@ -1083,6 +1099,7 @@ def segment_image_into_panels(
                 page_num=extracted.page_num,
                 panel_index=idx,
                 bbox_in_image=(x0, y0, x1, y1),
+                bbox_on_page=_project_to_page((x0, y0, x1, y1)),
                 width=pw,
                 height=ph,
                 sha256=sha,
@@ -1107,6 +1124,7 @@ def segment_image_into_panels(
                 page_num=extracted.page_num,
                 panel_index=1,
                 bbox_in_image=(0, 0, w, h),
+                bbox_on_page=_project_to_page((0, 0, w, h)),
                 width=w,
                 height=h,
                 sha256=extracted.sha256,

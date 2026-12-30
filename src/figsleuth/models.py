@@ -56,6 +56,7 @@ class Panel:
     width: int
     height: int
     sha256: str
+    bbox_on_page: tuple[float, float, float, float] | None = None
     modality: ModalityClass = ModalityClass.BIO_PHOTO
     modality_confidence: float = 1.0
     modality_metrics: dict[str, float] = field(default_factory=dict)
@@ -70,6 +71,7 @@ class Panel:
             "page_num": self.page_num,
             "panel_index": self.panel_index,
             "bbox_in_image": list(self.bbox_in_image),
+            "bbox_on_page": list(self.bbox_on_page) if self.bbox_on_page is not None else None,
             "width": self.width,
             "height": self.height,
             "sha256": self.sha256,

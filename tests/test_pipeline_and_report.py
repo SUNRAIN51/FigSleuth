@@ -276,3 +276,53 @@ def test_pipeline_wb_dense_integration_and_disable_flag(tmp_path: Path):
     # Disabling WB dense skips WB dense matching cleanly
     assert rep_off.summary["wb_dense_matches"] == 0
     assert rep_off.summary["total_matches"] == 0
+
+
+def test_html_report_original_pdf_location_and_standalone_fallback(tmp_path: Path):
+    """Verify PDF page coordinates, SVG page highlights (same-page & cross-page), and PNG fallback."""
+    from PIL import Image
+
+    base = generate_microscopy_panel(991, style="fluorescence")
+    rot = apply_attack(base, "rot_90")
+    flip = apply_attack(base, "flip_horizontal")
+    fig_p1 = compose_figure_grid([base, rot], cols=2)
+    fig_p2 = compose_figure_grid([generate_microscopy_panel(992, style="histology"), flip], cols=2)
+    pdf = build_synthetic_pdf(
+        tmp_path / "locate_test.pdf",
+        [[fig_p1], [fig_p2]],
+        add_repeated_logo=False,
+    )
+
+    rep, panel_map = audit_paths([pdf], AuditConfig())
+    assert len(rep.matches) >= 2
+    assert all(p.bbox_on_page is not None for p in panel_map.values())
+    assert all(p["bbox_on_page"] is not None for p in rep.panels)
+
+    html_file = export_html_report(rep, panel_map, tmp_path / "locate_report.html")
+    html_text = html_file.read_text(encoding="utf-8")
+    assert "Original PDF Page" in html_text
+    assert "Locate in Original PDF" in html_text
+    assert "Open PDF p.1" in html_text
+    assert "Open PDF p.2" in html_text
+    assert "pdf-overlay-svg" in html_text
+    assert "pdf-lightbox" in html_text
+    assert "pdf-single-wrap" in html_text  # same-page match (p.1 <-> p.1)
+    assert "pdf-dual-grid" in html_text    # cross-page match (p.1 <-> p.2)
+    assert "How to Read This Report" in html_text
+    assert 'const PDF_PAGES = {"pdf_1":' in html_text
+
+    # Standalone raster images must gracefully omit PDF page preview without error
+    img_a = tmp_path / "standalone_a.png"
+    img_b = tmp_path / "standalone_b.png"
+    Image.fromarray(base).save(img_a)
+    Image.fromarray(rot).save(img_b)
+    rep_img, map_img = audit_paths([img_a, img_b], AuditConfig())
+    assert len(rep_img.matches) == 1
+    assert all(p.bbox_on_page is None for p in map_img.values())
+    html_img = export_html_report(rep_img, map_img, tmp_path / "standalone_report.html").read_text(
+        encoding="utf-8"
+    )
+    assert "const PDF_PAGES = {};" in html_img
+    assert 'class="ctrl-btn locate-btn"' not in html_img
+    assert '<button class="tab-btn" data-tab="pdf"' not in html_img
+    assert '<svg class="pdf-overlay-svg"' not in html_img
