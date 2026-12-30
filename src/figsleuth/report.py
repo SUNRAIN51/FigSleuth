@@ -23,6 +23,7 @@ import numpy as np
 import pymupdf
 from PIL import Image
 
+from figsleuth.ingest import IMAGE_EXTENSIONS, MAX_INGEST_SIDE
 from figsleuth.models import AuditReport, CopyMoveFinding, MatchFinding, Panel
 
 
@@ -268,27 +269,48 @@ def _collect_pdf_page_previews(
     report_dir: Path | None = None,
     max_side: int = 1600,
 ) -> tuple[dict[str, str], dict[tuple[str, int], dict[str, object]]]:
-    """Render each unique matched PDF page once as a compact JPEG for vector SVG overlays.
+    """Render each unique matched PDF page (and companion composite figure images) once as JPEG.
 
     Returns:
         pdf_pages_b64: mapping ``page_key -> data:image/jpeg;base64,...`` (embedded once in JS)
-        page_meta: mapping ``(source_path, page_num) -> {key, rect, uri, path}``
+        page_meta: mapping ``(source_path, page_num) -> {key, rect, uri, path, page_num, is_pdf}``
     """
     pages_by_file: dict[str, set[int]] = {}
+    image_sources: set[str] = set()
 
-    def _register(panel: Panel | None) -> None:
+    def _register_pdf(panel: Panel | None) -> bool:
+        if panel is None or not panel.source_path:
+            return False
+        p = Path(panel.source_path)
+        if p.suffix.lower() == ".pdf" and p.is_file():
+            pages_by_file.setdefault(panel.source_path, set()).add(int(panel.page_num))
+            return True
+        return False
+
+    def _maybe_register_image(panel: Panel | None, force_companion: bool = False) -> None:
         if panel is None or not panel.source_path:
             return
         p = Path(panel.source_path)
-        if p.suffix.lower() != ".pdf" or not p.is_file():
+        if p.suffix.lower() not in IMAGE_EXTENSIONS or not p.is_file():
             return
-        pages_by_file.setdefault(panel.source_path, set()).add(int(panel.page_num))
+        if force_companion:
+            image_sources.add(panel.source_path)
+            return
+        # Also include standalone multi-panel composite figures (where panel is a sub-crop)
+        if panel.panel_index > 1:
+            image_sources.add(panel.source_path)
 
     for m in report.matches:
-        _register(panel_map.get(m.panel_a_id))
-        _register(panel_map.get(m.panel_b_id))
+        pa = panel_map.get(m.panel_a_id)
+        pb = panel_map.get(m.panel_b_id)
+        a_is_pdf = _register_pdf(pa)
+        b_is_pdf = _register_pdf(pb)
+        if not a_is_pdf:
+            _maybe_register_image(pa, force_companion=b_is_pdf)
+        if not b_is_pdf:
+            _maybe_register_image(pb, force_companion=a_is_pdf)
     for cm in report.copy_moves:
-        _register(panel_map.get(cm.panel_id))
+        _register_pdf(panel_map.get(cm.panel_id))
 
     pdf_pages_b64: dict[str, str] = {}
     page_meta: dict[tuple[str, int], dict[str, object]] = {}
@@ -333,11 +355,51 @@ def _collect_pdf_page_previews(
                         "uri": _pdf_jump_uri(src_path, page_num, report_dir=report_dir),
                         "path": resolved_str,
                         "page_num": page_num,
+                        "is_pdf": True,
                     }
                 except Exception:
                     continue
         finally:
             doc.close()
+
+    for src_path in sorted(image_sources):
+        try:
+            with Image.open(src_path) as im:
+                rgb_im = im.convert("RGB")
+                orig_w, orig_h = rgb_im.size
+                # Match ingest.py MAX_INGEST_SIDE coordinate space so bbox_in_image aligns 1:1
+                longest_orig = max(orig_w, orig_h, 1)
+                if longest_orig > MAX_INGEST_SIDE:
+                    sc = MAX_INGEST_SIDE / float(longest_orig)
+                    coord_w = max(1, int(round(orig_w * sc)))
+                    coord_h = max(1, int(round(orig_h * sc)))
+                else:
+                    coord_w, coord_h = orig_w, orig_h
+                disp_longest = max(coord_w, coord_h, 1)
+                if disp_longest > max_side:
+                    ds = max_side / float(disp_longest)
+                    disp_im = rgb_im.resize(
+                        (max(1, int(round(coord_w * ds))), max(1, int(round(coord_h * ds)))),
+                        Image.Resampling.LANCZOS,
+                    )
+                else:
+                    disp_im = rgb_im
+                buf = io.BytesIO()
+                disp_im.save(buf, format="JPEG", quality=86, optimize=True)
+                b64 = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+            key_counter += 1
+            page_key = f"pdf_{key_counter}"
+            pdf_pages_b64[page_key] = b64
+            page_meta[(src_path, 1)] = {
+                "key": page_key,
+                "rect": (0.0, 0.0, float(coord_w), float(coord_h)),
+                "uri": None,
+                "path": str(Path(src_path).expanduser().resolve()),
+                "page_num": 1,
+                "is_pdf": False,
+            }
+        except Exception:
+            continue
 
     return pdf_pages_b64, page_meta
 
@@ -361,13 +423,17 @@ def _build_pdf_overlay_svg(
 
     for h_item in highlights:
         panel = h_item.get("panel")
-        if not isinstance(panel, Panel) or panel.bbox_on_page is None:
+        if not isinstance(panel, Panel):
             continue
+        if panel.bbox_on_page is not None:
+            px0, py0, px1, py1 = panel.bbox_on_page
+        else:
+            bx0, by0, bx1, by1 = panel.bbox_in_image
+            px0, py0, px1, py1 = float(bx0), float(by0), float(bx1), float(by1)
         role = str(h_item.get("role", "A"))
         label_text = str(h_item.get("label", f"Panel {role}"))
         roi_poly = h_item.get("roi_polygon") or []
 
-        px0, py0, px1, py1 = panel.bbox_on_page
         pw_pt = max(1.0, px1 - px0)
         ph_pt = max(1.0, py1 - py0)
         centers.append((0.5 * (px0 + px1), 0.5 * (py0 + py1)))
@@ -1030,7 +1096,8 @@ def export_html_report(
   .guide-item strong {{ color: #fff; display: block; margin-bottom: 4px; }}
   .pdf-single-wrap {{ display: flex; justify-content: center; }}
   .pdf-single-wrap .pdf-page-card {{ max-width: 680px; width: 100%; }}
-  .pdf-dual-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }}
+  .pdf-dual-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; align-items: start; }}
+  .pdf-dual-grid .pdf-canvas-box {{ max-height: 760px; width: auto; max-width: 100%; margin: 0 auto; }}
   .pdf-page-card {{ margin: 0; background: #0a0f1d; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }}
   .pdf-page-cap {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.81rem; color: var(--text); margin-bottom: 8px; font-weight: 600; }}
   .pdf-cap-actions {{ display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
