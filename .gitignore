@@ -15,6 +15,7 @@ benchmarks/out/
 outputs/
 *.html
 !docs/*.html
+!docs/demo/*.html
 
 # OS / IDE
 .DS_Store
