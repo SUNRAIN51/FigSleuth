@@ -317,6 +317,9 @@ def _describe_transform(
             tags.append(f"Rotated {round(norm_rot)}°")
 
     avg_scale = 0.5 * (scale_x + scale_y)
+    aniso = max(scale_x, scale_y) / max(min(scale_x, scale_y), 1e-6)
+    if aniso >= 1.20:
+        tags.append(f"Aspect-Stretched ({aniso:.2f}×)")
     if abs(avg_scale - 1.0) > 0.12:
         tags.append(f"Scaled {avg_scale:.2f}×")
 
@@ -427,6 +430,83 @@ def _is_legitimate_same_figure_zoom_inset(
     return is_zoom and overlap_ratio <= 0.72
 
 
+def _refine_anisotropic_fit(
+    feat_a: PanelFeatures,
+    feat_b: PanelFeatures,
+    fit: _GeoFit,
+    config: AuditConfig,
+) -> _GeoFit | None:
+    """2-pass aspect-rectification refinement (Lite-ASIFT) for non-uniformly stretched figures.
+
+    When an author stretches/squashes a figure panel's aspect ratio (e.g., 1.3x-1.6x in PowerPoint),
+    isotropic RootSIFT loses most raw matches. Warping Panel B into Panel A's isotropic frame
+    using the Pass-1 affine estimate restores dense RootSIFT correspondences while keeping zero
+    impact on unrelated pairs (only triggered when preliminary ZNCC & grad-NCC are already strong).
+    """
+    if feat_a.desc is None or len(feat_a.kp_pts) < 12:
+        return None
+    ha, wa = feat_a.work_h, feat_a.work_w
+    hb, wb = feat_b.work_h, feat_b.work_w
+    src_b = cv2.flip(feat_b.gray_clahe, 1) if fit.flipped else feat_b.gray_clahe
+    warped_b = cv2.warpAffine(src_b, fit.matrix, (wa, ha), flags=cv2.INTER_LINEAR)
+    ones_b = np.full((hb, wb), 255, dtype=np.uint8)
+    valid_mask = cv2.warpAffine(ones_b, fit.matrix, (wa, ha), flags=cv2.INTER_NEAREST)
+    valid_mask = cv2.erode(valid_mask, np.ones((7, 7), dtype=np.uint8), iterations=1)
+
+    sift = cv2.SIFT_create(nfeatures=1200)
+    kps_wb, desc_wb = sift.detectAndCompute(warped_b, valid_mask)
+    if desc_wb is None or len(kps_wb) < 12:
+        return None
+    desc_wb = desc_wb.astype(np.float32)
+    desc_wb /= desc_wb.sum(axis=1, keepdims=True) + 1e-7
+    desc_wb = np.sqrt(desc_wb)
+    pts_wb = np.array([kp.pt for kp in kps_wb], dtype=np.float32)
+
+    pts_a, pts_w = _match_descriptors(feat_a.kp_pts, feat_a.desc, pts_wb, desc_wb, cv2.NORM_L2, 0.76)
+    if len(pts_a) < 10:
+        return None
+
+    M_delta, mask_delta = cv2.estimateAffine2D(
+        pts_w,
+        pts_a,
+        method=cv2.RANSAC,
+        ransacReprojThreshold=4.0,
+        maxIters=2500,
+        confidence=0.995,
+    )
+    if M_delta is None or mask_delta is None:
+        return None
+    inl_mask = mask_delta.ravel().astype(bool)
+    in_a = pts_a[inl_mask]
+    in_w = pts_w[inl_mask]
+    in_a, in_w = _dedup_match_pairs(in_a, in_w, min_dist=4.0)
+    if len(in_a) <= len(fit.inlier_pts_a):
+        return None
+
+    # Compose refined affine M_ref = M_delta @ M_pass1 and map inliers back to B work coords
+    M1_3 = np.vstack([fit.matrix, [0.0, 0.0, 1.0]])
+    Md_3 = np.vstack([M_delta.astype(np.float64), [0.0, 0.0, 1.0]])
+    M_ref = (Md_3 @ M1_3)[:2, :]
+    sx, sy, aniso, rot_deg, det = _decompose_affine(M_ref)
+    if det <= 0.0 or min(sx, sy) < 0.22 or max(sx, sy) > 4.5 or aniso > config.max_scale_anisotropy:
+        return None
+
+    M1_inv = cv2.invertAffineTransform(fit.matrix)
+    ones = np.ones((len(in_w), 1), dtype=np.float64)
+    in_b = (np.hstack([in_w.astype(np.float64), ones]) @ M1_inv.T).astype(np.float32)
+    return _GeoFit(
+        flipped=fit.flipped,
+        matrix=M_ref,
+        inlier_pts_a=in_a,
+        inlier_pts_b=in_b,
+        total_matches=len(pts_a),
+        scale_x=sx,
+        scale_y=sy,
+        rotation_deg=rot_deg,
+        anisotropy=aniso,
+    )
+
+
 def verify_panel_pair(
     panel_a: Panel,
     feat_a: PanelFeatures,
@@ -446,6 +526,23 @@ def verify_panel_pair(
         fit = _fit_geometry(pts_a, pts_b, flipped=flipped, config=config)
         if fit is not None:
             fits.append(fit)
+
+    # Relaxed RootSIFT probe for aspect-ratio-stretched panel pairs (e.g., PowerPoint edge-drag)
+    ar_a = panel_a.width / max(float(panel_a.height), 1.0)
+    ar_b = panel_b.width / max(float(panel_b.height), 1.0)
+    ar_mismatch = max(ar_a / max(ar_b, 1e-6), ar_b / max(ar_a, 1e-6))
+    best_raw_inl = max((len(f.inlier_pts_a) for f in fits), default=0)
+    if best_raw_inl < config.min_inliers_medium and ar_mismatch >= 1.15:
+        for flipped, b_pts, b_desc in [
+            (False, feat_b.kp_pts, feat_b.desc),
+            (True, feat_b.kp_pts_hflip, feat_b.desc_hflip),
+        ]:
+            pts_a, pts_b = _match_descriptors(
+                feat_a.kp_pts, feat_a.desc, b_pts, b_desc, cv2.NORM_L2, 0.80
+            )
+            fit = _fit_geometry(pts_a, pts_b, flipped=flipped, config=config)
+            if fit is not None and fit.anisotropy >= 1.15:
+                fits.append(fit)
 
     # AKAZE fallback if RootSIFT had weak support (helps low-texture Western blots)
     if not fits and feat_a.akaze_desc is not None and feat_b.akaze_desc is not None:
@@ -486,6 +583,34 @@ def verify_panel_pair(
     )
     if not poly_a or not poly_b:
         return None
+
+    # 2-pass Lite-ASIFT refinement when aspect-ratio stretching weakened Pass-1 keypoint count
+    if (
+        best_fit.anisotropy >= 1.18
+        and inliers < config.min_inliers_high
+        and zncc_val >= 0.55
+        and grad_ncc >= 0.30
+    ):
+        refined = _refine_anisotropic_fit(feat_a, feat_b, best_fit, config)
+        if refined is not None:
+            r_sp_a, r_iso_a = _spatial_spread(refined.inlier_pts_a, feat_a.work_h, feat_a.work_w)
+            r_sp_b, r_iso_b = _spatial_spread(refined.inlier_pts_b, feat_b.work_h, feat_b.work_w)
+            if min(r_sp_a, r_sp_b) >= config.min_spread and min(r_iso_a, r_iso_b) >= 0.012:
+                r_ov, r_zncc, r_grad, r_ssim, r_pa, r_pb = _verify_warped_overlap(
+                    feat_a, feat_b, refined
+                )
+                if r_pa and r_pb and r_zncc >= zncc_val - 0.05:
+                    best_fit = refined
+                    inliers = len(best_fit.inlier_pts_a)
+                    spread_a, spread_b = r_sp_a, r_sp_b
+                    overlap_ratio, zncc_val, grad_ncc, ssim_val, poly_a, poly_b = (
+                        r_ov,
+                        r_zncc,
+                        r_grad,
+                        r_ssim,
+                        r_pa,
+                        r_pb,
+                    )
 
     # Suppress legitimate same-figure magnified zoom-in insets unless explicitly enabled
     if not config.include_zoom_insets and _is_legitimate_same_figure_zoom_inset(

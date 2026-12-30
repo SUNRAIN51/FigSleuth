@@ -87,10 +87,12 @@ class VlmVerdict:
 
     provider: str
     model: str
-    verdict: str  # "likely_reuse" | "likely_false_positive" | "uncertain"
+    verdict: str  # "likely_unexplained_reuse" | "legitimate_*" | "likely_false_positive" | "uncertain"
     confidence: float
     explanation: str
     raw_response: str | None = None
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

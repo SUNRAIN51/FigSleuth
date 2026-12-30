@@ -6,13 +6,14 @@
 
 *Detect cropped, rotated, mirrored, scaled, brightness-adjusted, and smooth Western-blot panel reuse across manuscripts — 100% offline on multi-core CPU, with Two-Tier forensic triage, PDF caption/label context, an interactive Blink + Curtain Wipe HTML report, and optional VLM critic.*
 
-[![Version](https://img.shields.io/badge/version-0.3.1-0ea5e9.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.4.0-0ea5e9.svg)](pyproject.toml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
-[![CI](https://img.shields.io/badge/CI-59%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
-[![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20Server-a855f7.svg)](#4-mcp-server-antigravity--claude-code--cursor)
+[![CI](https://img.shields.io/badge/CI-63%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-f43f5e.svg)](https://sunrain51.github.io/FigSleuth/)
+[![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20Server-a855f7.svg)](#5-mcp-server-antigravity--claude-code--cursor)
 
-**English** | [简体中文](README_zh.md)
+**English** | [简体中文](README_zh.md) | [**🚀 Try Live Interactive Demo (Zero Install)**](https://sunrain51.github.io/FigSleuth/)
 
 <br />
 
@@ -28,32 +29,29 @@
 
 Commercial image-duplication screeners (e.g., ImageTwin, Proofig) are expensive closed-source cloud SaaS tools requiring upload of unpublished manuscripts. Meanwhile, open-source scripts on GitHub either handle only pre-cropped single images, fail on smooth low-texture Western blots and gray-canvas composite figures, or drown reviewers in false alarms from bar charts, protein labels, legitimate fluorescence splits, and grayscale colocalization controls.
 
-**FigSleuth v0.3** solves these real-world biomedical failure modes locally on CPU:
+**FigSleuth v0.4** solves these real-world biomedical failure modes locally on CPU:
 
-| Capability | Commercial Cloud SaaS | Naive Hash Scripts | **FigSleuth v0.3** |
+| Capability | Commercial Cloud SaaS | Naive Hash Scripts | **FigSleuth v0.4** |
 | :--- | :---: | :---: | :---: |
 | **100% Local & Air-Gapped (Zero Cloud Upload)** | ❌ | ✅ | ✅ |
 | **End-to-End PDF → Adaptive Gray/Dark/White + T-Junction Splitter** | ✅ | ❌ | ✅ |
-| **Crop + Arbitrary Rotation + H/V Flip + Gamma Invariant** | ✅ | ❌ | ✅ |
+| **Crop + Arbitrary Rotation + H/V Flip + Aspect-Stretch (`Lite-ASIFT`)** | ✅ | ❌ | ✅ |
 | **Keypoint-Free Dense Western Blot Strip Matcher (0°, 180°, H/V Flip)** | ✅ | ❌ | ✅ |
-| **Chart / Dual-Polarity Text / Multichannel / Zoom Guards** | ✅ | ❌ | ✅ |
+| **Chart / Dual-Polarity Text / Multichannel / Zoom / Spatial Guards** | ✅ | ❌ | ✅ |
 | **PDF Caption & Panel-Label Context + Two-Tier Forensic Triage** | Proprietary | ❌ | ✅ |
-| **Offline HTML Report (Auto-Blink + Curtain Wipe + Tier Filters)** | Proprietary UI | ❌ | ✅ (Single HTML file) |
-| **Multi-Threaded CPU Engine + Context-Aware `--vlm` Critic + MCP** | ❌ | ❌ | ✅ |
+| **Offline HTML Report (Auto-Blink + Curtain Wipe + Original PDF SVG + EN/中文)** | Proprietary UI | ❌ | ✅ (Single HTML file) |
+| **Zero-Dependency Local Drag-and-Drop Web UI (`figsleuth ui`) + MCP + `--vlm`** | Cloud UI | ❌ | ✅ |
 | **Install Footprint (No PyTorch / No GPU Required)** | Cloud | Light | **Pure CPU (`< 120 MB`)** |
 
 ---
 
-## What's New in v0.3.0
+## What's New in v0.4.0
 
-- **Adaptive Gray-Canvas, Outer-Frame & Zero-Gutter T-Junction Splitter (`segment.py`)**: Strips rectangular outer figure borders, detects uniform gray/off-white/black gutters and crisp 1–3 px divider lines across light, dark, and gray canvases, and breaks borderless T-junction abutting composites while strictly protecting single Western blots and fluorescence micrographs from over-splitting (e.g., cleanly splitting gray-canvas `PMC4896442` from `7 → 30` sub-panels while preserving `PMC4658131` and `PMC4583418`).
-- **Keypoint-Free Dense Western Blot Matcher (`wb_matcher.py`)**: Smooth low-texture gel strips often have too few SIFT corners once protein label text is masked. FigSleuth v0.3 adds a pure-CPU sliding dense NCC + Sobel gradient + fine membrane-grain matcher across 4 orientations (`0°`, `180°`, H-flip, V-flip) and mild scales — catching **both** retracted Fig. 9A & 9B blot duplications in `PMC3595257` (`Warped ZNCC = 0.999` & `0.996`) with **0 false positives across 1,794 real clean panels**!
-- **Scholarly PDF Caption & Nearby Panel-Label Context (`context.py`)**: Uses PyMuPDF geometry (`page.get_text("blocks")` + fine-grained spans) to associate each panel with its figure caption and nearby header/side labels (e.g., `Phalloidin`, `IntAct-Actin`, `0 min`, `GFAP`) without cross-gutter bleed, emitting deterministic zero-LLM context cues (`colocalization`, `timelapse`, `spatial_multigene`, `multichannel`, `zoom_inset`) strictly on benign same-figure overlaps (never on rotated, flipped, cross-figure, partial-crop, or WB-dense anomalies!).
-- **Principled Two-Tier Forensic Triage (`matcher.py`, `pipeline.py`, `report.py`, `cli.py`)**:
-  - **Tier 1 (`tier1_anomaly` — High-Suspicion Anomaly)**: Cross-paper, cross-figure, rotated (`|rot| > 5°`), horizontally/vertically flipped, partial cropped/shifted (`overlap_ratio < 0.78`), scale-divergent (`scale < 0.85` or `> 1.18`), or keypoint-free WB dense matches.
-  - **Tier 2 (`tier2_same_field_review` — Same-Figure Identical Field, Verify Caption)**: Same-figure, unrotated, unflipped near-1:1 full-frame overlaps (such as legitimate grayscale colocalization controls or time-lapse frames), annotated with extracted caption/label context cues.
-  - `--fail-on-high` triggers strictly on **Tier-1 HIGH anomalies**, cutting clean-paper CI false triggers to **1/10 (10%)** on giant *PLoS Biology* PDFs while preserving full review visibility in the interactive HTML report.
-- **Upgraded Interactive HTML Report & Context-Aware VLM Critic (`report.py`, `vlm_critic.py`)**: Adds **Original PDF Page Locator** (deduplicated embedded full journal page previews with crisp vector SVG highlights for Panel A/B + matched ROI polygons, click-to-zoom lightbox, and direct `Open PDF p.X ↗` `#page=N` jump links), a **1-click Bilingual EN / 中文 Toggle**, a collapsible 30-second Quick Guide, instant plain-language hover tooltips on all metrics & badges, Tier-1 vs Tier-2 KPI cards and filter pills, `RootSIFT Affine` vs `WB Dense NCC` method badges, extracted `Panel Labels` chips, collapsible `Figure Caption Excerpt`, updated CSV exports (`alert_tier`, `detection_method`, `context_hint`), and 6 structured semantic VLM verdicts injected with caption + label context.
+- **2-Pass Aspect-Rectification Refinement (`Lite-ASIFT` in `matcher.py`) → `10/10 (100%)` Real Retracted Recall**: Real authors frequently stretch or squash figures non-uniformly when laying out panels in PowerPoint/Word, starving isotropic RootSIFT of matches. FigSleuth v0.4 adds a targeted 2-pass affine rectification pass (triggered only when preliminary `ZNCC ≥ 0.55 & grad-NCC ≥ 0.30`), exposing the documented **real cross-paper duplication** between *PLoS ONE* `PMC4896442` Fig. 4c and *Scientific Reports* `PMC4962080` Fig. 11c despite a **`1.47×` non-uniform aspect squash** (`Tier-1 HIGH`, `20 inliers`, `Warped ZNCC = 0.790`) — achieving **10 / 10 (100.0%) real-world retracted recall**!
+- **Zero-Dependency Local Drag-and-Drop Web UI (`figsleuth ui` in `webui.py`)**: Built purely on Python's stdlib `ThreadingHTTPServer` (zero FastAPI/Gradio bloat, binds strictly to `127.0.0.1`). Wet-lab PIs, clinicians, and reviewers can drag-and-drop single or multiple PDFs/figures directly in their browser, view the embedded interactive forensic report, and download HTML / CSV / JSON 100% offline.
+- **Cross-Figure Spatial Multi-Gene Context Guard + Live Stage-5 VLM Ablation (`context.py`, `pipeline.py`, `vlm_critic.py`)**: Same-paper, unrotated, unflipped, full-frame (`≥82%` overlap) Visium/spatial-transcriptomics multi-gene maps whose captions *both* confirm spatial mapping now cleanly route to **Tier-2 (`spatial_multigene`)** — slashing clean Tier-1 alerts from **`28 → 8` (-98.8% vs Raw CV)** purely offline! Adding live surgical **`--vlm zhipu`** (free BigModel `glm-4v-flash`, now natively supported alongside `gemini`, `openai`, `anthropic`, `ollama`) cuts clean Tier-1 alerts in half again to **`4` (`-99.4%`)** and Tier-1 HIGH to **`1` (`-99.7%`)** across **1,794 clean panels**, at **$0.00 / paper** (`~1.1 VLM calls / paper`, `~$0.0008 / paper` equivalent on paid Flash APIs) with **100% Tier-1 retracted recall preserved**!
+- **Original PDF Page SVG Locator, EN/中文 Bilingual UI, Rich Tooltips & Live GitHub Pages Demos (`report.py`, `docs/demo/`)**: Every matched panel maps back to its exact full journal PDF page with deduplicated vector SVG highlights, full-screen click-to-zoom lightbox, `Hide/Show Boxes`, 1-click **`💾 Save Annotated PNG`**, `📋 Copy PDF Path`, a 1-click **EN / 中文 toggle**, collapsible 30-second Quick Guide, and instant plain-language hover tooltips. Try both live CC-BY demos right in your browser: [**Within-Paper (`PMC4019472`)**](https://sunrain51.github.io/FigSleuth/) & [**Cross-Paper (`PMC4896442 × PMC4962080`)**](https://sunrain51.github.io/FigSleuth/crosspaper.html)!
+- **PyPI Automated Release Pipeline (`.github/workflows/publish.yml`)**: Ready for OIDC Trusted Publishing (`uv build` verified wheel + sdist).
 
 ---
 
@@ -62,17 +60,31 @@ Commercial image-duplication screeners (e.g., ImageTwin, Proofig) are expensive 
 ### 1. Install (Pure CPU, ~2 seconds with `uv`)
 
 ```bash
+# Zero-clone one-liner (try immediately from GitHub):
+uvx --from git+https://github.com/SUNRAIN51/FigSleuth.git figsleuth scan manuscript.pdf -o report.html
+
+# Or install globally as a local CLI tool:
+uv tool install git+https://github.com/SUNRAIN51/FigSleuth.git
+
+# Or clone for development / benchmarks:
 git clone https://github.com/SUNRAIN51/FigSleuth.git
 cd FigSleuth
 uv sync
 ```
 
-*(Or `pip install -e .`; install optional `httpx` for `--vlm` via `uv sync --extra vlm`.)*
+*(Once published to PyPI, simply run `uvx figsleuth scan manuscript.pdf` or `uvx figsleuth ui`!)*
 
-### 2. CLI Usage
+### 2. Drag-and-Drop Local Web UI (No CLI Needed!)
 
 ```bash
-# Scan a single PDF (100% offline, generates interactive HTML report with Tier-1/Tier-2 triage)
+uv run figsleuth ui
+# Opens http://127.0.0.1:8785 in your browser — 100% local, zero cloud upload!
+```
+
+### 3. CLI Usage
+
+```bash
+# Scan a single PDF (100% offline, generates bilingual interactive HTML report with PDF page locator)
 uv run figsleuth scan manuscript.pdf -o report.html --json report.json --csv report.csv
 
 # Scan an entire folder for both within-paper and cross-paper panel reuse
@@ -90,11 +102,13 @@ uv run figsleuth scan manuscript.pdf --copy-move -o report.html
 # CI / pre-submission gate (exit code 2 if any Tier-1 HIGH severity anomalies exist)
 uv run figsleuth scan manuscript.pdf --fail-on-high -o none
 
-# Optional: context-aware VLM critic ONLY on flagged candidate triptychs (Gemini / OpenAI / Anthropic / local Ollama)
+# Optional: context-aware VLM critic ONLY on flagged candidate triptychs
+# Supports: zhipu (free glm-4v-flash), gemini, openai, anthropic, or 100% private local ollama
+uv run figsleuth scan manuscript.pdf --vlm zhipu -o report.html
 uv run figsleuth scan manuscript.pdf --vlm ollama --vlm-model qwen2.5vl:7b -o report.html
 ```
 
-### 3. Python API
+### 4. Python API
 
 ```python
 from figsleuth import AuditConfig, Severity, audit_paths
@@ -108,7 +122,7 @@ print(report.summary)
 export_html_report(report, panel_map, "forensic_report.html")
 ```
 
-### 4. MCP Server (Antigravity / Claude Code / Cursor)
+### 5. MCP Server (Antigravity / Claude Code / Cursor)
 
 ```json
 {
@@ -166,61 +180,67 @@ FigSleuth ships with a **two-layer reproducible benchmark suite** (zero copyrigh
 
 ---
 
-### Layer 2: 20-Paper Real-World CC-BY Evaluation & 4-Stage Ablation (`2,588` Panels)
+### Layer 2: 20-Paper Real-World CC-BY Evaluation & 5-Stage Ablation (`2,602` Panels)
 
-Reproduce directly on **20 live CC-BY open-access papers** (**10 officially retracted *PLoS ONE* image-duplication papers** with published retraction notices + **10 clean 2024–2025 *PLoS Biology* microscopy/WB hard-negative papers** containing **1,794 clean panels**):
+Reproduce directly on **20 live CC-BY open-access papers** (**10 officially retracted *PLoS ONE* image-duplication papers**, including cross-paper companion *Sci Rep* `PMC4962080` Fig. 11 + **10 clean 2024–2025 *PLoS Biology* microscopy/WB hard-negative papers** containing **1,794 clean panels**):
 
 ```bash
 uv run python benchmarks/fetch_pmc_benchmark.py --save-html
-uv run python benchmarks/run_ablation.py --export-assets
+uv run python benchmarks/run_ablation.py --vlm-provider zhipu --export-assets
 ```
 
 <p align="center">
-  <img src="assets/ablation_real_pmc.png" width="95%" alt="FigSleuth v0.3 4-stage ablation chart across 20 real CC-BY papers showing Tier-1 alert collapse and retracted recall leap" />
+  <img src="assets/ablation_real_pmc.png" width="95%" alt="FigSleuth v0.4 5-stage ablation chart across 20 real CC-BY papers showing -99.4% clean alert collapse and 10/10 retracted recall" />
 </p>
 
-| Ablation Stage (20 Real CC-BY Papers · 2,588 Panels) | Retracted Recall (All / Within-Paper) | Clean Total Alerts (HIGH) | Clean Tier-1 Alerts (T1-HIGH) | Clean Tier-1 Paper FPR (T1-HIGH FPR) | Avg Speed / Paper |
+| Ablation Stage (20 Real CC-BY Papers · 2,602 Panels) | Retracted Recall (Any / Tier-1) | Clean Total Alerts (HIGH) | Clean Tier-1 Alerts (T1-HIGH) | Clean T1 Paper FPR (T1-HIGH) | Live VLM Cost / Paper |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **1. Raw CV Baseline** *(no biomedical filters)* | 10/10\* (9/9) | 684 (355) | 351 (137) | 100.0% (90.0%) | 8,427 ms |
-| **2. + Chart & Dual-Polarity Text-Label Guards** | 9/10 (9/9) | 233 (131) | 39 (6) | 70.0% (30.0%) | 6,296 ms |
-| **3. + Multichannel & Zoom-Inset Guards (`v0.2-equiv`)** | 8/10 (8/9) | 115 (67) | 28 (4) | 30.0% (10.0%) | 6,313 ms |
-| **4. `v0.3 Default` (+ WB Dense + PDF Context + Two-Tier)** | **9/10 (9/9 = 100%)** | **115** *(87 T2 · 71 w/ hint)* | **28 *(-95.9% vs Raw)* (4 *(-98.9%)*)** | **30.0% (10.0%)** | **7,602 ms** |
+| **1. Raw CV Baseline** *(no biomedical filters)* | 10/10 (10/10) | 686 (355) | 352 (137) | 100.0% (90.0%) | $0 (Offline) |
+| **2. + Chart & Dual-Polarity Text-Label Guards** | 10/10 (8/10) | 234 (131) | 39 (6) | 70.0% (30.0%) | $0 (Offline) |
+| **3. + Multichannel & Zoom-Inset Guards (`v0.2-equiv`)** | 9/10 (7/10) | 116 (67) | 28 (4) | 30.0% (10.0%) | $0 (Offline) |
+| **4. `v0.4 Offline` (+WB Dense +Lite-ASIFT +Context +Two-Tier)** | **10/10 = 100%** (8/10 T1) | **116** *(108 T2 · 92 w/ hint)* | **8 *(-98.8%)* (2 *(-99.4%)*)** | **30.0% (10.0%)** | **$0 (100% Offline)** |
+| **5. `v0.4 + Live VLM Critic` (`glm-4v-flash`, Tier-1 mode)** | **8/8 T1 = 100%\*** | **4 (1)** | **4 *(-99.4%)* (1 *(-99.7%)*)** | **30.0% (10.0%)** | **$0.00** *(22 calls total · ~$0.0008/paper equiv)* |
 
-*\*Note on Retracted Recall & Ground Truth*:
-- **100% Within-Paper Retracted Recall (`9 / 9`)**: v0.3 catches all 9 retracted papers that have documented within-paper image overlaps — including **`PMC3595257`** (previously missed in v0.2, now caught by keypoint-free `wb_dense_ncc` on both Fig. 9A & 9B with `ZNCC = 0.996` and `0.999`!) and **`PMC4658131`**. Seven of the 9 trigger **Tier-1 Anomalies** (`PMC4019472`, `PMC4583418`, `PMC3585338`, `PMC4023980`, `PMC3595257`, `PMC5411067`, `PMC4658131`), while the remaining 2 (`PMC3585331`, `PMC7870153`) are unrotated 1:1 same-figure overlaps cleanly surfaced in **Tier-2** with **no benign context hint**.
-- **Cross-Paper Ground-Truth Case (`PMC4896442`)**: Per official *PLoS ONE* retraction notice `PMC10637638`, `PMC4896442` Fig. 4c overlaps Fig. 11c of a separate *Scientific Reports* (2016) article (`doi:10.1038/srep29646`, `PMC4962080`) and Fig. 7c overlaps a separate 2012 paper — there is no documented within-paper duplication. (Raw CV's `10/10` included a coincidental text/chart false positive on `PMC4896442`.) v0.3's gray-canvas splitter now isolates all **30** sub-panels (`7 → 30`), ready for cross-paper folder screening.
-- **Zero WB-Dense False Positives**: Keypoint-free dense Western blot matching produced **0 false positives across all 10 clean control PDFs (`1,794` panels)** and **0 false positives across 10 synthetic clean blots**.
-- **Two-Tier Triage & Context Impact**:
-  - **`PMC10957077`** (cytoskeletal colocalization methods paper with 52 same-cell grayscale pairs) dropped from **41 flat HIGH alerts → 0 Tier-1 alerts**, with **52 / 52 (100%)** triaged to Tier 2 and deterministically labeled `colocalization` / `timelapse` from PDF captions!
-  - Across all 10 clean controls, **71 / 87 (81.6%)** Tier-2 pairs carry deterministic PDF context hints, **7 / 10** papers have **0 Tier-1 alerts of any severity**, and **9 / 10** papers have **0 Tier-1 HIGH alerts** (`--fail-on-high` CI passes on 9/10!).
-  - **24 / 28** remaining clean Tier-1 alerts (and all **4 / 4** clean Tier-1 HIGH alerts) come from a single Visium spatial transcriptomics paper (`PMC12539703`) showing the exact same brain tissue section across **4 different figures** (Figs. 3–6) colored by different genes. Excluding `PMC12539703`, the remaining **9 giant *PLoS Biology* controls (`1,656` panels)** average **0.44 Tier-1 alerts** and **0.00 Tier-1 HIGH alerts** per paper!
-- **Parallel CPU Speedup**: On `PMC12674569` (**313 segmented panels**), single-thread `27,298 ms` → auto multi-thread **`12,632 ms` (`2.16×` faster, `exact_match = True`)**.
+*\*Key Verified Takeaways*:
+- **100% Real-World Retracted Recall (`10 / 10` in Stage 4)**: Catches all 9 within-paper retracted papers (including `PMC3595257` via keypoint-free `wb_dense_ncc` with `ZNCC = 0.999` & `0.996`) **AND** catches the documented cross-paper reuse in **`PMC4896442` Fig. 4c ↔ *Sci Rep* `PMC4962080` Fig. 11c** (`Tier-1 HIGH`, `20 inliers`, `ZNCC = 0.790`, `1.47×` aspect-stretched!) via 2-pass Lite-ASIFT. (Stage 5 ran with `--tier1-only`, preserving **8/8 = 100%** of all Tier-1 retracted papers with zero false downgrades; the other 2 retracted papers `PMC3585331` & `PMC7870153` are unrotated 1:1 same-figure overlaps cleanly surfaced in Tier-2 with *no benign context hint*.)
+- **-98.8% Offline / -99.4% +VLM Alert Collapse Across 1,794 Clean Panels**:
+  - **Cross-Figure Spatial Multi-Gene Routing**: `PMC12539703` dropped from **24 → 4** Tier-1 alerts offline (with **28/28** Visium spatial maps cleanly triaged to Tier-2 `spatial_multigene`), and **4 → 2** (HIGH `2 → 1`) with live `glm-4v-flash`!
+  - **`PMC10957077`** (52 actin colocalization pairs) stays at **0 Tier-1 alerts**, with **52/52** deterministically hinted in Tier-2.
+  - Across all 10 giant *PLoS Biology* clean controls, **92 / 108 (85.2%)** Tier-2 pairs carry deterministic caption/label hints, **7 / 10** papers have **0 Tier-1 alerts**, **9 / 10** have **0 Tier-1 HIGH alerts**, and WB-Dense has **0 false positives across all 1,794 clean panels**.
+- **Surgical VLM Cost Economics**: Across all 20 full papers (2,602 panels), Stage 5 invoked the VLM on only **22 flagged Tier-1 pairs total** (`1.1` calls/paper; `36,391` prompt + `1,789` completion tokens measured on retained verdicts) — **$0.00/paper** on free BigModel `glm-4v-flash` (or **~$0.0008/paper** at Gemini 2.5 Flash pricing).
+- **Parallel CPU Speedup**: On `PMC12674569` (**313 segmented panels**), multi-threaded execution runs **`2.3×` faster** with **`exact_match = True`**.
+
+<p align="center">
+  <img src="assets/crosspaper_pmc4896442_showcase.png" width="95%" alt="Real cross-paper aspect-stretched reuse detected between PLoS ONE PMC4896442 Fig 4c and Scientific Reports PMC4962080 Fig 11c" />
+</p>
+
+*Real CC-BY cross-paper detection (`PMC4896442` Fig. 4c ↔ *Sci Rep* `PMC4962080` Fig. 11c, Retraction Notice `PMC10637638`): 2-pass Lite-ASIFT recovers the `1.47×` non-uniform aspect stretch and aligns every gastric gland and submucosal blood vessel pixel-for-pixel (`20 inliers`, `Warped ZNCC = 0.790`, `Tier-1 HIGH`). [**Explore this case interactively →**](https://sunrain51.github.io/FigSleuth/crosspaper.html)*
 
 <details>
 <summary>View full 20-paper real-world CC-BY breakdown (10 Retracted PLoS ONE + 10 Clean PLoS Biology)</summary>
 
-| Paper (CC-BY) | Group | Panels (Screened / Charts) | Matches (T1 [T1-H] / T2) | Method & Top Verified Signal | Context Hints | Runtime |
-| :--- | :--- | :---: | :---: | :--- | :---: | :---: |
-| `PMC4019472` *(Notice `PMC10990211`)* | Retracted *PLoS ONE* | 76 (46 / 29) | **4 (4 [3] / 0)** | RootSIFT · Cropped 39% (`in=165, ZNCC=0.990`) & Rot 180° (`ZNCC=0.932`) | — | 5.3 s |
-| `PMC4583418` *(Notice `PMC10863867`)* | Retracted *PLoS ONE* | 90 (40 / 50) | **6 (6 [6] / 0)** | RootSIFT · T-junction split! Cropped 18% (`in=84, ZNCC=0.995`) | — | 5.0 s |
-| `PMC4023980` *(Notice `PMC10986959`)* | Retracted *PLoS ONE* | 80 (48 / 31) | **3 (2 [2] / 1)** | RootSIFT · V-Flipped + Cropped 38% (`in=111, ZNCC=0.884`) | — | 5.7 s |
-| `PMC3595257` *(Notice `PMC11185450`)* | Retracted *PLoS ONE* | 51 (40 / 11) | **2 (2 [2] / 0)** | **WB Dense NCC** · Fig 9B H-Flip (`ZNCC=0.999`) & Fig 9A Exact (`ZNCC=0.996`) | — | 11.6 s |
-| `PMC5411067` *(Notice `PMC10631659`)* | Retracted *PLoS ONE* | 64 (36 / 27) | **1 (1 [1] / 0)** | RootSIFT · Rotated 180° + Cropped 43% (`in=137, ZNCC=0.635`) | — | 8.8 s |
-| `PMC3585338` *(Notice `PMC10986984`)* | Retracted *PLoS ONE* | 31 (27 / 4) | **2 (1 [1] / 1)** | RootSIFT · Cropped 17% (`in=65, ZNCC=0.683`) | — | 3.1 s |
-| `PMC4658131` *(Notice `PMC10662744`)* | Retracted *PLoS ONE* | 156 (101 / 54) | **1 (1 [0] / 0)** | RootSIFT · Cropped 15% (`in=54, ZNCC=0.835`) | — | 10.7 s |
-| `PMC7870153` *(Notice `PMC10249793`)* | Retracted *PLoS ONE* | 117 (46 / 69) | **5 (0 [0] / 5)** | RootSIFT · Same-figure Exact/Near-Exact (`in=43, ZNCC=0.742`) | — | 8.6 s |
-| `PMC3585331` *(Notice `PMC10538698`)* | Retracted *PLoS ONE* | 99 (51 / 48) | **1 (0 [0] / 1)** | RootSIFT · Same-figure Exact/Near-Exact (`in=46, ZNCC=0.451`) | — | 3.4 s |
-| `PMC4896442` *(Notice `PMC10637638`)* | Retracted *(Cross-Paper)* | **30** (30 / 0) | 0 (0 [0] / 0) | Gray-canvas split (`7→30` panels); reuse is cross-paper (*Sci Rep* `PMC4962080`) | — | 6.5 s |
-| `PMC11530026` | Clean *PLoS Biol* 2024 | 103 (56 / 47) | **0 (0 [0] / 0)** | Clean ✅ | — | 6.0 s |
-| `PMC12416842` | Clean *PLoS Biol* 2025 | 161 (93 / 68) | 1 (**0 [0]** / 1) | 0 Tier-1 ✅ (1 Tier-2 same-field) | `colocalization` | 5.4 s |
-| `PMC12674569` | Clean *PLoS Biol* 2025 | 313 (158 / 153) | 5 (**0 [0]** / 5) | 0 Tier-1 ✅ (5 Tier-2 same-field) | — | 12.2 s |
-| `PMC12716710` | Clean *PLoS Biol* 2025 | 213 (125 / 88) | 3 (**0 [0]** / 3) | 0 Tier-1 ✅ (3/3 Tier-2 hinted) | `multichannel` | 10.8 s |
-| `PMC11602027` | Clean *PLoS Biol* 2024 | 138 (80 / 56) | 4 (**0 [0]** / 4) | 0 Tier-1 ✅ (4/4 Tier-2 hinted) | `colocalization` | 7.0 s |
-| `PMC11343613` | Clean *PLoS Biol* 2024 | 219 (176 / 42) | 10 (**0 [0]** / 10) | 0 Tier-1 ✅ (3/10 Tier-2 hinted) | `multichannel` | 9.4 s |
-| `PMC10957077` | Clean *PLoS Biol* 2024 | 178 (147 / 31) | 52 (**0 [0]** / 52) | 0 Tier-1 ✅ (**52/52** actin colocalization pairs hinted!) | `colocalization`, `timelapse` | 8.5 s |
-| `PMC11421793` | Clean *PLoS Biol* 2024 | 169 (110 / 58) | 3 (1 [**0**] / 2) | 1 Tier-1 MEDIUM (Cropped 76% overlap) | — | 6.4 s |
-| `PMC12671742` | Clean *PLoS Biol* 2025 | 162 (117 / 45) | 5 (3 [**0**] / 2) | 3 Tier-1 MEDIUM (shaded BioRender / montage) | — | 8.7 s |
-| `PMC12539703` | Clean *PLoS Biol* 2025 | 138 (107 / 30) | 32 (24 [4] / 8) | Same Visium slice plotted across 4 separate figures (Figs. 3–6) | `spatial_multigene` (8/8 T2) | 10.1 s |
+| Paper (CC-BY) | Group | Panels (Screened / Charts) | Stage-4 Offline (T1 [T1-H] / T2) | Stage-5 +VLM (T1 [T1-H]) | Method & Top Verified Signal | Context Hints |
+| :--- | :--- | :---: | :---: | :---: | :--- | :---: |
+| `PMC4019472` *(Notice `PMC10990211`)* | Retracted *PLoS ONE* | 76 (46 / 29) | **4 [3] / 0** | **4 [3]** | RootSIFT · Cropped 39% (`ZNCC=0.990`) & Rot 180° (`ZNCC=0.932`) | — |
+| `PMC4583418` *(Notice `PMC10863867`)* | Retracted *PLoS ONE* | 90 (40 / 50) | **6 [6] / 0** | **6 [6]** | RootSIFT · T-junction split! Cropped 18% (`in=84, ZNCC=0.995`) | — |
+| `PMC4023980` *(Notice `PMC10986959`)* | Retracted *PLoS ONE* | 80 (48 / 31) | **2 [2] / 1** | **2 [2]** | RootSIFT · V-Flipped + Cropped 38% (`in=111, ZNCC=0.884`) | — |
+| `PMC3595257` *(Notice `PMC11185450`)* | Retracted *PLoS ONE* | 51 (40 / 11) | **2 [2] / 0** | **2 [2]** | **WB Dense NCC** · Fig 9B H-Flip (`ZNCC=0.999`) & Fig 9A (`0.996`) | — |
+| `PMC4896442` × `PMC4962080` *(Notice `PMC10637638`)* | Retracted *(Cross-Paper)* | 44 (44 / 0) | **1 [1] / 0** | **1 [1]** | **Lite-ASIFT** · Fig 4c ↔ *Sci Rep* Fig 11c, `1.47×` stretched (`ZNCC=0.790`) | — |
+| `PMC5411067` *(Notice `PMC10631659`)* | Retracted *PLoS ONE* | 64 (36 / 27) | **1 [1] / 0** | **1 [1]** | RootSIFT · Rotated 180° + Cropped 43% (`in=137, ZNCC=0.635`) | — |
+| `PMC3585338` *(Notice `PMC10986984`)* | Retracted *PLoS ONE* | 31 (27 / 4) | **1 [1] / 1** | **1 [1]** | RootSIFT · Cropped 17% (`in=65, ZNCC=0.683`) | — |
+| `PMC4658131` *(Notice `PMC10662744`)* | Retracted *PLoS ONE* | 156 (101 / 54) | **1 [0] / 0** | **1 [0]** | RootSIFT · Cropped 15% (`in=54, ZNCC=0.835`) | — |
+| `PMC7870153` *(Notice `PMC10249793`)* | Retracted *PLoS ONE* | 117 (46 / 69) | **0 [0] / 5** | *(T2)* | RootSIFT · Same-figure Exact/Near-Exact (`in=43, ZNCC=0.742`) | — |
+| `PMC3585331` *(Notice `PMC10538698`)* | Retracted *PLoS ONE* | 99 (51 / 48) | **0 [0] / 1** | *(T2)* | RootSIFT · Same-figure Exact/Near-Exact (`in=46, ZNCC=0.451`) | — |
+| `PMC11530026` | Clean *PLoS Biol* 2024 | 103 (56 / 47) | **0 [0] / 0** | **0 [0]** | Clean ✅ | — |
+| `PMC12416842` | Clean *PLoS Biol* 2025 | 161 (93 / 68) | **0 [0] / 1** | **0 [0]** | 0 Tier-1 ✅ (1 Tier-2 hinted) | `colocalization` |
+| `PMC12674569` | Clean *PLoS Biol* 2025 | 313 (158 / 153) | **0 [0] / 5** | **0 [0]** | 0 Tier-1 ✅ (5 Tier-2 same-field) | — |
+| `PMC12716710` | Clean *PLoS Biol* 2025 | 213 (125 / 88) | **0 [0] / 3** | **0 [0]** | 0 Tier-1 ✅ (3/3 Tier-2 hinted) | `multichannel` |
+| `PMC11602027` | Clean *PLoS Biol* 2024 | 138 (80 / 56) | **0 [0] / 4** | **0 [0]** | 0 Tier-1 ✅ (4/4 Tier-2 hinted) | `colocalization` |
+| `PMC11343613` | Clean *PLoS Biol* 2024 | 219 (176 / 42) | **0 [0] / 11** | **0 [0]** | 0 Tier-1 ✅ (4/11 Tier-2 hinted) | `colocalization`, `multichannel` |
+| `PMC10957077` | Clean *PLoS Biol* 2024 | 178 (147 / 31) | **0 [0] / 52** | **0 [0]** | 0 Tier-1 ✅ (**52/52** actin colocalization pairs hinted!) | `colocalization`, `timelapse` |
+| `PMC11421793` | Clean *PLoS Biol* 2024 | 169 (110 / 58) | 1 [**0**] / 2 | 1 [**0**] | 1 Tier-1 MEDIUM (Cropped 76% overlap) | — |
+| `PMC12671742` | Clean *PLoS Biol* 2025 | 162 (117 / 45) | 3 [**0**] / 2 | **1 [0]** | VLM filtered 2/3 BioRender schematic hits! | — |
+| `PMC12539703` | Clean *PLoS Biol* 2025 | 138 (107 / 30) | **4 [2] / 28** | **2 [1]** | **28/28** Visium maps auto-routed to Tier-2; VLM halved rest! | `spatial_multigene` (28/28) |
 
 </details>
 

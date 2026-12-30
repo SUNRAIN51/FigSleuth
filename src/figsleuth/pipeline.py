@@ -13,6 +13,7 @@ from figsleuth.context import (
     attach_panel_context,
     extract_pdf_page_contexts,
     infer_pair_context_hint,
+    is_cross_figure_spatial_multigene_pair,
 )
 from figsleuth.features import PanelFeatures, extract_panel_features
 from figsleuth.ingest import ingest_paths
@@ -123,9 +124,6 @@ def audit_paths(
             panel_map.get(m.panel_b_id),
         )
 
-    if cfg.tier1_only:
-        matches = [m for m in matches if m.alert_tier == "tier1_anomaly"]
-
     # Sort deterministically: Tier 1 first, then severity, score, inliers, panel IDs
     tier_order = {"tier1_anomaly": 1, "tier2_same_field_review": 0}
     sev_order = {Severity.HIGH: 2, Severity.MEDIUM: 1, Severity.LOW: 0}
@@ -153,6 +151,7 @@ def audit_paths(
         if pdf_files:
             page_contexts = extract_pdf_page_contexts(pdf_files)
             panel_contexts = attach_panel_context(panels, extracted_images, page_contexts)
+            tier_updated = False
             for m in matches:
                 pa = panel_map.get(m.panel_a_id)
                 pb = panel_map.get(m.panel_b_id)
@@ -168,6 +167,7 @@ def audit_paths(
                 )
                 norm_rot = abs(((m.rotation_deg + 180.0) % 360.0) - 180.0)
                 is_rot_or_flip = bool(m.flipped_horizontal or norm_rot > 5.0)
+                aniso = max(m.scale_x, m.scale_y) / max(min(m.scale_x, m.scale_y), 1e-6)
                 hint = infer_pair_context_hint(
                     ctx_a,
                     ctx_b,
@@ -177,6 +177,26 @@ def audit_paths(
                 m.caption_excerpt = hint.get("caption_excerpt") or None
                 hint_type = hint.get("hint_type")
                 avg_scale = 0.5 * (m.scale_x + m.scale_y)
+
+                # Same-paper cross-figure full-frame unrotated spatial transcriptomics / UMAP multi-gene maps
+                # legitimately display the same tissue section colored by different genes across figures.
+                if (
+                    m.alert_tier == "tier1_anomaly"
+                    and not m.cross_paper
+                    and not same_figure
+                    and not is_rot_or_flip
+                    and m.detection_method != "wb_dense_ncc"
+                    and m.overlap_ratio >= 0.82
+                    and aniso < 1.18
+                ):
+                    is_spatial_cf, sp_reason = is_cross_figure_spatial_multigene_pair(ctx_a, ctx_b)
+                    if is_spatial_cf:
+                        m.alert_tier = "tier2_same_field_review"
+                        m.context_hint = "spatial_multigene"
+                        m.context_note = sp_reason
+                        tier_updated = True
+                        continue
+
                 is_magnified_zoom = (
                     hint_type == "zoom_inset"
                     and same_figure
@@ -194,6 +214,12 @@ def audit_paths(
                 if allow_hint:
                     m.context_hint = hint_type
                     m.context_note = hint.get("reason") or None
+            if tier_updated:
+                _sort_and_number(matches)
+
+    if cfg.tier1_only:
+        matches = [m for m in matches if m.alert_tier == "tier1_anomaly"]
+        _sort_and_number(matches)
     t_context = time.perf_counter()
 
     if cfg.vlm_provider and matches:

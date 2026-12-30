@@ -24,6 +24,27 @@ HEADERS = {"User-Agent": "FigSleuth-Benchmark/0.3 (Research Integrity Open-Sourc
 TIER1 = "tier1_anomaly"
 
 
+def _download_companion_figure(url: str, dest: Path) -> bool:
+    if dest.exists() and dest.stat().st_size > 20_000:
+        return True
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FigSleuth-Benchmark/0.4"
+            },
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = resp.read()
+        if len(data) > 20_000 and (data[:2] == b"\xff\xd8" or data[:4] in {b"\x89PNG", b"%PDF"}):
+            dest.write_bytes(data)
+            return True
+    except Exception as exc:
+        print(f"  [warn] companion download failed from {url}: {exc}")
+    return False
+
+
 def _download_pdf(pmcid: str, doi: str, dest: Path) -> bool:
     if dest.exists() and dest.stat().st_size > 20_000:
         return True
@@ -84,7 +105,14 @@ def main() -> int:
                 results.append({"pmcid": pmcid, "group": group_name, "status": "download_failed"})
                 continue
 
-            report, panel_map = audit_paths([pdf_path], cfg)
+            scan_inputs: list[Path] = [pdf_path]
+            cp_ref = item.get("cross_paper_reference")
+            if isinstance(cp_ref, dict) and cp_ref.get("figure_url") and cp_ref.get("local_filename"):
+                comp_path = dl_dir / str(cp_ref["local_filename"])
+                if _download_companion_figure(str(cp_ref["figure_url"]), comp_path):
+                    scan_inputs.append(comp_path)
+
+            report, panel_map = audit_paths(scan_inputs, cfg)
             s = report.summary
             t1 = [m for m in report.matches if m.alert_tier == TIER1]
             t2 = [m for m in report.matches if m.alert_tier != TIER1]

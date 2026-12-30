@@ -968,3 +968,23 @@ def infer_pair_context_hint(
         }
 
     return {"hint_type": None, "reason": "", "caption_excerpt": excerpt}
+
+
+def is_cross_figure_spatial_multigene_pair(
+    ctx_a: dict[str, Any] | None,
+    ctx_b: dict[str, Any] | None,
+) -> tuple[bool, str]:
+    """Return (True, reason) when BOTH distinct figures' captions explicitly describe
+    spatial transcriptomics / Visium / Slide-seq / UMAP multi-gene feature maps."""
+    cap_a = _clean_text(str((ctx_a or {}).get("caption") or ""))
+    cap_b = _clean_text(str((ctx_b or {}).get("caption") or ""))
+    if not cap_a or not cap_b:
+        return False, ""
+    ma = _SPATIAL_CAPTION_RE.search(cap_a)
+    mb = _SPATIAL_CAPTION_RE.search(cap_b)
+    if ma and mb:
+        return (
+            True,
+            f"Both figure captions indicate spatial/multi-gene mapping ('{ma.group(0)}' & '{mb.group(0)}').",
+        )
+    return False, ""

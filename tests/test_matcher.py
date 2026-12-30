@@ -189,3 +189,28 @@ def test_two_tier_triage_classification():
         hit = verify_panel_pair(pa, fa, pb_att, extract_panel_features(pb_att, cfg), cfg, 1)
         assert hit is not None, f"Expected match for {attack}"
         assert hit.alert_tier == "tier1_anomaly", f"Expected Tier 1 for {attack}"
+
+
+def test_detects_aspect_ratio_stretched_reuse_via_lite_asift():
+    """2-pass Lite-ASIFT refinement must catch 1.45x non-uniformly stretched figure reuse."""
+    import cv2
+
+    cfg = AuditConfig()
+    base = generate_microscopy_panel(644, h=420, w=360, style="histology")
+    # Crop 78% region and squash height/stretch width by ~1.45x (simulates PowerPoint edge-drag)
+    crop = base[30:360, 20:320]
+    stretched = cv2.resize(crop, (420, 310), interpolation=cv2.INTER_AREA)
+
+    pa = _make_panel(base, "paperA::p4_P1")
+    pb = _make_panel(stretched, "paperB::p11_P2")
+    pa.source_path = "paperA.pdf"
+    pb.source_path = "paperB.pdf"
+
+    hit = verify_panel_pair(
+        pa, extract_panel_features(pa, cfg), pb, extract_panel_features(pb, cfg), cfg, 1
+    )
+    assert hit is not None
+    assert hit.cross_paper is True
+    assert hit.alert_tier == "tier1_anomaly"
+    assert "Aspect-Stretched" in hit.transform_label
+    assert hit.warped_zncc >= 0.70

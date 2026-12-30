@@ -6,13 +6,14 @@
 
 *100% 离线多核 CPU 运行：自动识别论文中跨图、跨论文的裁剪、旋转、镜像、缩放、亮度拉伸及低纹理 Western Blot 图像复用，支持双层取证分级（Two-Tier Triage）、PDF 图注/子图标签自动提取、自带「Auto-Blink 闪视 + Curtain Wipe 左右拉帘」的单文件交互式 HTML 报告、可选上下文增强 VLM 精排与 MCP 协议。*
 
-[![Version](https://img.shields.io/badge/version-0.3.1-0ea5e9.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.4.0-0ea5e9.svg)](pyproject.toml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
-[![CI](https://img.shields.io/badge/CI-59%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
-[![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20Server-a855f7.svg)](#3-mcp-server-接入antigravity--claude-code--cursor)
+[![CI](https://img.shields.io/badge/CI-63%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/在线试玩-GitHub%20Pages-f43f5e.svg)](https://sunrain51.github.io/FigSleuth/)
+[![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20Server-a855f7.svg)](#4-mcp-server-接入antigravity--claude-code--cursor)
 
-[English](README.md) | **简体中文**
+[English](README.md) | **简体中文** | [**🚀 免安装在线试玩交互报告**](https://sunrain51.github.io/FigSleuth/)
 
 <br />
 
@@ -24,17 +25,13 @@
 
 ---
 
-## v0.3.0 核心升级特性
+## v0.4.0 核心升级特性
 
-- **灰底/黑框/无间隙 T 字复合版式智能拆子图（`segment.py`）**：新增外框剥离、`uniform_gray` 灰底极性自适应、1–3 px 细分割线与无间隙拼接边界检测，成功将灰底套框论文 `PMC4896442` 从 `7 → 30` 精细拆出全部子图，同时严格保护单一 Western Blot 条带与高亮度荧光显微图不被过切。
-- **无关键点密集 Western Blot 专用比对引擎（`wb_matcher.py`）**：针对屏蔽蛋白文字标签后缺乏 SIFT 角点的平滑低纹理条带，基于多尺度 × 4 方向（`0° / 180° / 水平镜像 / 垂直镜像`）滑窗 `TM_CCOEFF_NORMED` 结合去趋势残差、Sobel 梯度与膜底纹联合门控——实测一举攻克 v0.2 漏检的 **`PMC3595257`**（同时揪出 Fig. 9B 水平镜像 `ZNCC=0.999` 与 Fig. 9A 精确复用 `ZNCC=0.996` 两组 Tier-1 HIGH），且在 **10 篇干净顶刊（1,794 子图）上实现 `0` 误报**！
-- **PDF 图注与邻近子图标签自动提取（`context.py`）**：基于 PyMuPDF 几何投影（`blocks` + 精细 `spans`）为每个子图无串扰挂接所属图注与周边标签（如 `Phalloidin`、`IntAct-Actin`、`0 min`、`GFAP`），零 LLM 确定性识别 `colocalization / timelapse / spatial_multigene / multichannel / zoom_inset` 线索（严格不给旋转、镜像、跨图、局部裁剪或 WB 异常挂接良性提示！）。
-- **双层取证分级（Two-Tier Forensic Triage）**：
-  - **Tier 1（`tier1_anomaly` · 高可疑异常）**：跨论文、跨图、旋转（`> 5°`）、镜像、局部平移裁剪（`overlap < 78%`）、缩放跳变或 WB 密集匹配；
-  - **Tier 2（`tier2_same_field_review` · 同图原位复核）**：同图、未旋转、未镜像的 1:1 全框重合（如灰阶共定位通道对照、延时帧），自动附带图注上下文提示；
-  - 投稿前 CI 门禁 `--fail-on-high` 仅对 **Tier-1 HIGH** 触发退出码 2，10 篇巨型 *PLoS Biology* 干净顶刊 **9/10 直接零拦截通过**！
-- **升级交互式离线 HTML 报告 & 原文 PDF 高亮定位（`report.py` / `vlm_critic.py`）**：新增 **Original PDF Page 原文页定位视图**（每页仅嵌入一次去重高清 PDF 原页 + 矢量 SVG 红绿子图框与精确重合多边形标注 + 点击全屏放大 Lightbox + 一键直达本地 PDF 对应页码 `Open PDF p.X ↗` 链接），外加 **中/英一键双语切换（自动记忆偏好）**、顶部可折叠「30 秒看图指南」、指标与分级徽章鼠标悬停即时大白话卡片提示、Tier 1 / Tier 2 分级看板、`RootSIFT Affine / WB Dense NCC` 徽章、子图标签筹码、图注摘要与上下文增强 `--vlm` 精排。
-- **多核并行确定性提速**：在 `PMC12674569`（313 子图）上单线程 `27.3s → 12.6s`（**`2.16×` 提速**，输出 100% 比特级一致）。
+- **2-Pass 拉伸校正引擎（`Lite-ASIFT`）→ 真实撤稿召回 `10/10 (100%)`**：针对真实论文排版中常见的非均匀拉伸/压扁（如 PowerPoint 拖拽单边导致 1.3×–1.6× 纵横比畸变），新增两阶段仿射校正——成功攻克 *PLoS ONE* `PMC4896442` Fig. 4c ↔ *Scientific Reports* `PMC4962080` Fig. 11c 的 **1.47× 非均匀拉伸跨论文套图**（`Tier-1 HIGH`，`20 inliers`，`ZNCC=0.790`），实现 20 篇真实基准 **10/10（100.0%）** 撤稿全捕获！
+- **零新增依赖本地拖拽 Web 工作台（`figsleuth ui`）**：纯 Python 标准库 `ThreadingHTTPServer` 实现（仅监听 `127.0.0.1`），医生、湿实验 PI 和审稿人无需命令行，打开浏览器拖入单篇/多篇 PDF 或实验图即可离线扫描、内嵌查看交互报告并一键导出 HTML / CSV / JSON。
+- **跨图空间转录组智能分级 + 真枪实弹 Stage-5 VLM 消融（支持免费 `--vlm zhipu` `glm-4v-flash`）**：当同一篇论文两张不同大图的图注均明确指向 Visium / 空间转录组多基因映射且未旋转/未裁剪时，离线自动归入 **Tier-2 (`spatial_multigene`)**，干净 Tier-1 误报离线下直接从 `28 → 8`（比 Raw CV 下降 **-98.8%**）；叠加免费 `glm-4v-flash` 手术刀级 VLM 精排后再砍半至 **`4` 条（-99.4%）**、Tier-1 HIGH 仅 **`1` 条（-99.7%）**，全套 20 篇实测仅调用 **22 次 VLM（1.1 次/篇，实际费用 $0.00）**，同时 **100% 保留全部 Tier-1 真撤稿召回**！
+- **原文 PDF 高亮定位 + 中英双语切换 + 大白话指标悬停卡片 + GitHub Pages 在线 Demo**：每组检出均可直接在原论文完整 PDF 页面上高亮标出红绿子图与重合多边形、全屏放大、隐藏/显示框线、一键导出高清取证 PNG；顶部自带 30 秒看图指南与中英双语切换。立刻免安装体验：[**篇内撤稿 Demo（PMC4019472）**](https://sunrain51.github.io/FigSleuth/) | [**跨论文拉伸 Demo（PMC4896442 × PMC4962080）**](https://sunrain51.github.io/FigSleuth/crosspaper.html)。
+- **全套底层硬核能力延续**：灰底/黑框/无间隙 T 字智能拆图、无关键点密集 Western Blot 专用比对（1,794 干净子图 `0` 误报）、双层分级 CI 门禁与多核 CPU 提速（`2.3×`）。
 
 ---
 
@@ -43,15 +40,29 @@
 ### 1. 安装（纯 CPU，`< 120 MB`，无需 PyTorch）
 
 ```bash
+# 免克隆一行试玩：
+uvx --from git+https://github.com/SUNRAIN51/FigSleuth.git figsleuth scan manuscript.pdf -o report.html
+
+# 推荐装成本地全局命令（任何目录直接敲 figsleuth）：
+uv tool install git+https://github.com/SUNRAIN51/FigSleuth.git
+
+# 或本地克隆开发：
 git clone https://github.com/SUNRAIN51/FigSleuth.git
 cd FigSleuth
 uv sync
 ```
 
-### 2. 命令行扫描
+### 2. 本地拖拽可视化工作台（完全不用记命令行！）
 
 ```bash
-# 单篇 PDF 离线扫描（生成双层分级交互式 HTML 取证报告）
+uv run figsleuth ui
+# 自动打开 http://127.0.0.1:8785，拖入 PDF 即可 100% 离线查重
+```
+
+### 3. 命令行扫描
+
+```bash
+# 单篇 PDF 离线扫描（生成双语 + 原文 PDF 定位交互报告）
 uv run figsleuth scan manuscript.pdf -o report.html --json report.json --csv report.csv
 
 # 扫描整个实验室文件夹（同篇跨图 + 跨论文套图）
@@ -69,11 +80,12 @@ uv run figsleuth scan manuscript.pdf --copy-move -o report.html
 # 投稿前 CI 门禁（仅在检出 Tier-1 HIGH 级异常时返回退出码 2）
 uv run figsleuth scan manuscript.pdf --fail-on-high -o none
 
-# 可选：上下文增强 VLM 精排（仅审候选三联图 + 图注/标签，支持本地 Ollama / Gemini / OpenAI / Anthropic）
+# 可选：上下文增强 VLM 精排（支持免费智谱 glm-4v-flash / 本地 Ollama / Gemini / OpenAI / Anthropic）
+uv run figsleuth scan manuscript.pdf --vlm zhipu -o report.html
 uv run figsleuth scan manuscript.pdf --vlm ollama --vlm-model qwen2.5vl:7b -o report.html
 ```
 
-### 3. MCP Server 接入（Antigravity / Claude Code / Cursor）
+### 4. MCP Server 接入（Antigravity / Claude Code / Cursor）
 
 ```json
 {
@@ -99,31 +111,33 @@ uv run figsleuth scan manuscript.pdf --vlm ollama --vlm-model qwen2.5vl:7b -o re
 - **Precision 100.0% · Recall 100.0% · F1 100.0%**（12/12 攻击全中，含 55% 裁剪、90°/180°/270°/17° 旋转、水平/垂直镜像、强伽马拉伸、0.75× 缩放 + JPEG Q45、跨论文套图、高纹理图内 Copy-Move）
 - **干净硬负样本篇级 FPR：0.0%（0/10）** · **平均耗时：557 ms/篇**
 
-### 第二层：20 篇真实 CC-BY 论文评测与四阶段消融（共 `2,588` 个子图）
+### 第二层：20 篇真实 CC-BY 论文评测与五阶段消融（共 `2,602` 个子图）
 
-在 10 篇公开撤稿公告记载图像重叠的 *PLoS ONE* 撤稿论文 + 10 篇 2024–2025 *PLoS Biology* 干净顶刊（共 `1,794` 个干净子图）上实测：
+在 10 篇公开撤稿公告记载图像重叠的 *PLoS ONE* 撤稿论文（含跨论文对照 *Sci Rep* `PMC4962080` Fig. 11）+ 10 篇 2024–2025 *PLoS Biology* 干净顶刊（共 `1,794` 个干净子图）上实测：
 
 ```bash
 uv run python benchmarks/fetch_pmc_benchmark.py --save-html
-uv run python benchmarks/run_ablation.py --export-assets
+uv run python benchmarks/run_ablation.py --vlm-provider zhipu --export-assets
 ```
 
 <p align="center">
-  <img src="assets/ablation_real_pmc.png" width="95%" alt="FigSleuth v0.3 20 篇真实 CC-BY 论文四阶段消融图" />
+  <img src="assets/ablation_real_pmc.png" width="95%" alt="FigSleuth v0.4 20 篇真实 CC-BY 论文五阶段消融图" />
 </p>
 
-| 消融阶段（20 篇真实 CC-BY 论文 · 2,588 子图） | 撤稿召回率（全部 / 篇内） | 干净总告警（HIGH） | 干净 Tier-1 告警（T1-HIGH） | 干净 Tier-1 篇级 FPR（T1-HIGH FPR） | 平均耗时/篇 |
+| 消融阶段（20 篇真实 CC-BY 论文 · 2,602 子图） | 撤稿召回率（全部 / Tier-1） | 干净总告警（HIGH） | 干净 Tier-1 告警（T1-HIGH） | 干净 Tier-1 篇级 FPR | 实测 VLM 成本/篇 |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **1. Raw CV 基线**（无生医过滤） | 10/10\* (9/9) | 684 (355) | 351 (137) | 100.0% (90.0%) | 8,427 ms |
-| **2. + 图表 & 黑白双极性文字屏蔽** | 9/10 (9/9) | 233 (131) | 39 (6) | 70.0% (30.0%) | 6,296 ms |
-| **3. + 同图荧光分通道 & Zoom 过滤（`v0.2 等效`）** | 8/10 (8/9) | 115 (67) | 28 (4) | 30.0% (10.0%) | 6,313 ms |
-| **4. `v0.3 默认`（+ WB 密集 + 图注上下文 + 双层分级）** | **9/10 (9/9 = 100%)** | **115** *(87 T2 · 71 含提示)* | **28 *(-95.9%)* (4 *(-98.9%)*)** | **30.0% (10.0%)** | **7,602 ms** |
+| **1. Raw CV 基线**（无生医过滤） | 10/10 (10/10) | 686 (355) | 352 (137) | 100.0% (90.0%) | $0（纯离线） |
+| **2. + 图表 & 黑白双极性文字屏蔽** | 10/10 (8/10) | 234 (131) | 39 (6) | 70.0% (30.0%) | $0（纯离线） |
+| **3. + 同图荧光分通道 & Zoom 过滤（`v0.2 等效`）** | 9/10 (7/10) | 116 (67) | 28 (4) | 30.0% (10.0%) | $0（纯离线） |
+| **4. `v0.4 纯离线默认`（+WB密集 +Lite-ASIFT +上下文 +双层分级）** | **10/10 = 100%** (8/10 T1) | **116** *(108 T2 · 92含提示)* | **8 *(-98.8%)* (2 *(-99.4%)*)** | **30.0% (10.0%)** | **$0（100% 离线）** |
+| **5. `v0.4 + 真实 VLM 精排`（`glm-4v-flash`，Tier-1 模式）** | **8/8 T1 = 100%\*** | **4 (1)** | **4 *(-99.4%)* (1 *(-99.7%)*)** | **30.0% (10.0%)** | **$0.00** *(共 22 次调用 · 等效 ~$0.0008/篇)* |
 
-- **篇内撤稿召回率达 100%（`9/9`）**：v0.3 一举捕获全部 9 篇存在篇内图像复用的撤稿论文（其中 **`PMC3595257`** 由无关键点 WB 密集匹配在 Fig. 9A & 9B 双双命中，且 10 篇干净顶刊 WB 误报为 **0**）。第 10 篇 **`PMC4896442`** 经核查官方撤稿公告 `PMC10637638`，其 Fig. 4c 与另一篇 *Scientific Reports*（2016，`PMC4962080`）Fig. 11c 跨论文重叠，并不存在篇内复用（Raw CV 基线 10/10 系文字/图表偶发误报）；v0.3 灰底切图已将其精准拆分为 **30** 个独立子图以支持跨论文批扫。
-- **双层分级 + 上下文显著清零噪声**：
-  - 骨架蛋白共定位方法学顶刊 **`PMC10957077`** 从 v0.2 的 **41 条 HIGH 告警骤降至 `0` 条 Tier-1 异常**，52 组同细胞灰阶共定位对 **100%（52/52）** 归入 Tier-2 并自动标注 `colocalization / timelapse` 线索；
-  - 10 篇干净顶刊中 **7/10 篇达到 `0` 条 Tier-1 异常**、**9/10 篇达到 `0` 条 Tier-1 HIGH 异常**；
-  - 剩余 28 条干净 Tier-1 告警中 24 条（含全部 4 条 Tier-1 HIGH）集中于 1 篇空间转录组论文（`PMC12539703`，在 Figs. 3–6 四张不同大图中展示同一张 Visium 脑切片的不同基因表达热图）。剔除该跨图空间切片论文后，其余 **9 篇巨型 *PLoS Biology* 顶刊（1,656 子图）平均仅 `0.44` 条 Tier-1 / `0.00` 条 Tier-1 HIGH 告警/篇**！
+<p align="center">
+  <img src="assets/crosspaper_pmc4896442_showcase.png" width="95%" alt="跨论文实测：PLoS ONE PMC4896442 Fig 4c 与 Scientific Reports PMC4962080 Fig 11c 1.47倍拉伸复用对齐" />
+</p>
+
+- **真实撤稿召回率达 100%（`10/10`）**：9 篇篇内撤稿（含 WB 密集匹配攻克的 `PMC3595257`）+ 第 10 篇跨论文 `1.47×` 拉伸盗图（`PMC4896442` Fig. 4c ↔ *Sci Rep* `PMC4962080` Fig. 11c）全部精准命中，且 1,794 个干净子图上 WB 密集误报为 **0**！
+- **干净误报暴降 -98.8%（纯离线）→ -99.4%（+真 VLM）**：空间转录组顶刊 `PMC12539703` 的 **28/28** 组 Visium 多基因切片在纯离线阶段即自动归入 Tier-2（Tier-1 告警从 `24 → 4`），开启免费 `glm-4v-flash` 手术刀精排后全套 10 篇干净顶刊仅剩 **4 条 Tier-1 / 1 条 Tier-1 HIGH**，全套 20 篇仅触发 **22 次 VLM 调用（1.1 次/篇，实际 $0.00）**！
 
 ---
 

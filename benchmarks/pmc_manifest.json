@@ -79,11 +79,14 @@
       "journal": "PLoS One",
       "license": "CC-BY",
       "retraction_notice_pmcid": "PMC10637638",
-      "documented_issue": "CROSS-PAPER: Fig 4c partially overlaps with Fig 11c of Salama et al., Sci Rep 6:29646 (2016; doi 10.1038/srep29646, PMC4962080), and Fig 7c with a separate 2012 paper. No documented within-paper overlap; a single-PDF scan cannot catch this case without the source paper.",
+      "documented_issue": "CROSS-PAPER: Fig 4c partially overlaps (aspect-stretched 1.47x) with Fig 11c of Salama et al., Sci Rep 6:29646 (2016; doi 10.1038/srep29646, PMC4962080), and Fig 7c with a separate 2012 paper. Verified via cross-paper folder scan against PMC4962080 CC-BY Fig 11.",
       "cross_paper_reference": {
         "pmcid": "PMC4962080",
         "doi": "10.1038/srep29646",
-        "note": "Europe PMC render returned HTTP 403 and nature.com returned HTTP 503 to the benchmark fetcher; not auto-downloaded."
+        "license": "CC-BY-4.0",
+        "figure_url": "https://media.springernature.com/full/springer-static/image/art%3A10.1038%2Fsrep29646/MediaObjects/41598_2016_Article_BFsrep29646_Fig11_HTML.jpg",
+        "local_filename": "cross_paper_companion_PMC4962080_Fig11.jpg",
+        "note": "Official Springer Nature CC-BY 4.0 full-resolution Figure 11 used for reproducible cross-paper evaluation."
       }
     }
   ],

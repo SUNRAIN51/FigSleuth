@@ -32,8 +32,8 @@ from figsleuth.pipeline import audit_paths  # noqa: E402
 TIER1 = "tier1_anomaly"
 
 
-def _variants() -> list[tuple[str, str, str, AuditConfig]]:
-    return [
+def _variants(vlm_provider: str | None = None, vlm_model: str | None = None) -> list[tuple[str, str, str, AuditConfig]]:
+    variants = [
         (
             "1_raw_cv_baseline",
             "1. Raw CV Baseline (no biomedical filters)",
@@ -65,7 +65,7 @@ def _variants() -> list[tuple[str, str, str, AuditConfig]]:
         (
             "3_plus_multichannel_zoom_v02",
             "3. + Multichannel & Zoom-Inset Guards (v0.2-equivalent)",
-            "3. +Multichannel/Zoom",
+            "3. +Multi/Zoom",
             AuditConfig(
                 include_charts=False,
                 include_multichannel_splits=False,
@@ -77,12 +77,29 @@ def _variants() -> list[tuple[str, str, str, AuditConfig]]:
             ),
         ),
         (
-            "4_v03_default",
-            "4. v0.3 Default (+ WB Dense + PDF Context + Two-Tier Triage)",
-            "4. v0.3 Default",
+            "4_v04_offline_default",
+            "4. v0.4 Offline (+WB Dense +Lite-ASIFT +Context +Two-Tier)",
+            "4. v0.4 Offline",
             AuditConfig(min_severity=Severity.MEDIUM),
         ),
     ]
+    if vlm_provider:
+        lbl_m = vlm_model or vlm_provider
+        variants.append(
+            (
+                "5_v04_plus_live_vlm",
+                f"5. v0.4 + Live Surgical VLM Critic ({lbl_m}, Tier-1 only)",
+                "5. +Live VLM",
+                AuditConfig(
+                    min_severity=Severity.MEDIUM,
+                    tier1_only=True,
+                    vlm_provider=vlm_provider,
+                    vlm_model=vlm_model,
+                    vlm_max_pairs=25,
+                ),
+            )
+        )
+    return variants
 
 
 def _paper_row(pmcid: str, group: str, rep) -> dict:
@@ -122,27 +139,48 @@ def _paper_row(pmcid: str, group: str, rep) -> dict:
     }
 
 
-def run_ablation(dl_dir: Path, manifest: dict) -> dict:
-    pos_pdfs = [
-        (item["pmcid"], dl_dir / f"retracted_positive_{item['pmcid']}.pdf")
-        for item in manifest["retracted_positives"]
-        if (dl_dir / f"retracted_positive_{item['pmcid']}.pdf").exists()
-    ]
-    neg_pdfs = [
-        (item["pmcid"], dl_dir / f"clean_control_{item['pmcid']}.pdf")
+def run_ablation(
+    dl_dir: Path,
+    manifest: dict,
+    vlm_provider: str | None = None,
+    vlm_model: str | None = None,
+) -> dict:
+    pos_cases: list[tuple[str, list[Path]]] = []
+    for item in manifest["retracted_positives"]:
+        pdf = dl_dir / f"retracted_positive_{item['pmcid']}.pdf"
+        if not pdf.exists():
+            continue
+        paths = [pdf]
+        cp_ref = item.get("cross_paper_reference")
+        if isinstance(cp_ref, dict) and cp_ref.get("local_filename"):
+            comp = dl_dir / str(cp_ref["local_filename"])
+            if comp.exists():
+                paths.append(comp)
+        pos_cases.append((item["pmcid"], paths))
+
+    neg_cases: list[tuple[str, list[Path]]] = [
+        (item["pmcid"], [dl_dir / f"clean_control_{item['pmcid']}.pdf"])
         for item in manifest["clean_controls"]
         if (dl_dir / f"clean_control_{item['pmcid']}.pdf").exists()
     ]
 
     ablation_rows: list[dict] = []
     per_paper: dict[str, list[dict]] = {}
-    for key, label, short, cfg in _variants():
+    for key, label, short, cfg in _variants(vlm_provider=vlm_provider, vlm_model=vlm_model):
         rows: list[dict] = []
         total_ms = 0.0
-        for group, items in (("retracted_positive", pos_pdfs), ("clean_control", neg_pdfs)):
-            for pmcid, pdf in items:
-                rep, _ = audit_paths([pdf], cfg)
+        vlm_calls = 0
+        vlm_prompt_tokens = 0
+        vlm_completion_tokens = 0
+        for group, items in (("retracted_positive", pos_cases), ("clean_control", neg_cases)):
+            for pmcid, paths in items:
+                rep, _ = audit_paths(paths, cfg)
                 total_ms += rep.summary["timing_ms"]["total"]
+                for m in rep.matches:
+                    if m.vlm_verdict is not None:
+                        vlm_calls += 1
+                        vlm_prompt_tokens += int(getattr(m.vlm_verdict, "prompt_tokens", 0))
+                        vlm_completion_tokens += int(getattr(m.vlm_verdict, "completion_tokens", 0))
                 rows.append(_paper_row(pmcid, group, rep))
         per_paper[key] = rows
 
@@ -158,6 +196,9 @@ def run_ablation(dl_dir: Path, manifest: dict) -> dict:
             "retracted_detected_tier1": sum(1 for r in pos if r["tier1_matches"] > 0),
             "retracted_missed": [r["pmcid"] for r in pos if r["total_matches"] == 0],
             "retracted_missed_tier1": [r["pmcid"] for r in pos if r["tier1_matches"] == 0],
+            "vlm_calls": vlm_calls,
+            "vlm_prompt_tokens": vlm_prompt_tokens,
+            "vlm_completion_tokens": vlm_completion_tokens,
             "clean_evaluated": len(neg),
             "clean_total_alerts": sum(r["total_matches"] for r in neg),
             "clean_high_alerts": sum(r["high_matches"] for r in neg),
@@ -269,7 +310,7 @@ def plot_ablation(results: dict, out_png: Path) -> None:
     ax1.set_ylabel(f"Alerts across {rows[0]['clean_evaluated']} clean PLoS Biol papers ({clean_panels:,} panels)", color=sub, fontsize=9)
     t1_drop = 100.0 * (1.0 - tier1[-1] / max(total[0], 1))
     ax1.set_title(
-        f"Clean-Control Alerts: Raw CV {total[0]} total -> v0.3 Tier-1 {tier1[-1]} ({-t1_drop:+.1f}%)",
+        f"Clean-Control Alerts: Raw CV {total[0]} total -> v0.4 Tier-1 {tier1[-1]} ({-t1_drop:+.1f}%)",
         color=txt,
         fontsize=11,
         fontweight="bold",
@@ -300,7 +341,7 @@ def plot_ablation(results: dict, out_png: Path) -> None:
     ax2.legend(facecolor="#1e293b", edgecolor=grid, labelcolor=txt, fontsize=8.5, loc="upper center", ncol=2)
 
     fig.suptitle(
-        f"FigSleuth v0.3 Real-World CC-BY Ablation ({n_papers} Published Papers, {total_panels:,} Segmented Panels)",
+        f"FigSleuth v0.4 Real-World CC-BY Ablation ({n_papers} Published Papers, {total_panels:,} Segmented Panels)",
         color="#38bdf8",
         fontsize=13,
         fontweight="bold",
@@ -319,6 +360,13 @@ def main() -> int:
     parser.add_argument("--out-dir", default=str(ROOT / "benchmarks" / "out" / "pmc_eval"))
     parser.add_argument("--export-assets", action="store_true", help="Write chart to assets/ablation_real_pmc.png.")
     parser.add_argument("--plot-only", action="store_true", help="Re-plot from saved ablation_results.json.")
+    parser.add_argument(
+        "--vlm-provider",
+        default=None,
+        choices=["gemini", "openai", "anthropic", "zhipu", "ollama"],
+        help="Optional Stage-5 live VLM critic provider (e.g., zhipu for free glm-4v-flash).",
+    )
+    parser.add_argument("--vlm-model", default=None, help="Optional Stage-5 VLM model override.")
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
@@ -329,7 +377,12 @@ def main() -> int:
         results = json.loads(out_path.read_text(encoding="utf-8"))
     else:
         manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
-        results = run_ablation(Path(args.download_dir), manifest)
+        results = run_ablation(
+            Path(args.download_dir),
+            manifest,
+            vlm_provider=args.vlm_provider,
+            vlm_model=args.vlm_model,
+        )
         out_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"\nSaved ablation summary to {out_path}")
 

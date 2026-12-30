@@ -15,6 +15,7 @@ from figsleuth.mcp_server import serve_stdio
 from figsleuth.models import AuditConfig, Severity
 from figsleuth.pipeline import audit_paths
 from figsleuth.report import export_csv_report, export_html_report
+from figsleuth.webui import serve_webui
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -97,7 +98,7 @@ def _build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--vlm",
         dest="vlm_provider",
-        choices=["gemini", "openai", "anthropic", "ollama"],
+        choices=["gemini", "openai", "anthropic", "zhipu", "ollama"],
         default=None,
         help="Optional VLM critic provider for surgical false-positive filtering on flagged pairs.",
     )
@@ -107,6 +108,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "--fail-on-high",
         action="store_true",
         help="Exit with status code 2 if any Tier-1 HIGH severity anomalies are detected (useful for CI).",
+    )
+
+    ui_cmd = sub.add_parser(
+        "ui",
+        help="Launch zero-dependency local drag-and-drop Web UI (100% offline, localhost only).",
+    )
+    ui_cmd.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1).")
+    ui_cmd.add_argument("--port", type=int, default=8785, help="Port number (default: 8785).")
+    ui_cmd.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open the browser tab on startup.",
     )
 
     sub.add_parser(
@@ -197,6 +210,9 @@ def _run_doctor() -> int:
             "GEMINI_API_KEY": bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")),
             "OPENAI_API_KEY": bool(os.environ.get("OPENAI_API_KEY")),
             "ANTHROPIC_API_KEY": bool(os.environ.get("ANTHROPIC_API_KEY")),
+            "ZHIPU_STANDARD_API_KEY": bool(
+                os.environ.get("ZHIPU_STANDARD_API_KEY") or os.environ.get("ZHIPU_API_KEY")
+            ),
         },
     }
     print(json.dumps(info, indent=2))
@@ -208,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "scan":
         return _run_scan(args)
+    if args.command == "ui":
+        return serve_webui(host=args.host, port=args.port, open_browser=not args.no_browser)
     if args.command == "mcp":
         serve_stdio()
         return 0

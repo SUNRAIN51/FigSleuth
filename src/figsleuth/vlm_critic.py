@@ -8,6 +8,7 @@ Supports:
 - `gemini` (Google AI Studio REST API, env: GEMINI_API_KEY)
 - `openai` (OpenAI / DeepSeek / OpenRouter / vLLM compatible, env: OPENAI_API_KEY)
 - `anthropic` (Anthropic Messages API, env: ANTHROPIC_API_KEY)
+- `zhipu` (BigModel OpenAI-compatible Vision API, free `glm-4v-flash`, env: ZHIPU_STANDARD_API_KEY or ZHIPU_API_KEY)
 - `ollama` (100% local private VLM server at http://localhost:11434)
 """
 
@@ -25,12 +26,14 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from figsleuth.context import is_cross_figure_spatial_multigene_pair
 from figsleuth.models import AuditConfig, MatchFinding, Panel, Severity, VlmVerdict
 
 DEFAULT_MODELS = {
     "gemini": "gemini-2.5-flash",
     "openai": "gpt-4.1-mini",
     "anthropic": "claude-sonnet-4-20250514",
+    "zhipu": "glm-4v-flash",
     "ollama": "qwen2.5vl:7b",
 }
 
@@ -64,11 +67,11 @@ Classify the candidate overlap into EXACTLY ONE structured forensic verdict:
 - "likely_unexplained_reuse": Biological image content (cells, tissue, Western blot bands) appears reused across different experimental conditions, separate figures, or different papers without legitimate explanation—especially when rotated, mirrored/flipped, shifted/cropped, or labeled with distinct experimental groups.
 - "legitimate_colocalization": Same-figure, unrotated, unflipped panels displaying different molecular markers/stains of the same field of view for colocalization (e.g., Phalloidin vs IntAct/FLAG/antibody grayscale or color splits).
 - "legitimate_multichannel_or_zoom": Same-figure fluorescence channel split (e.g., DAPI vs GFP vs Merge) or magnified zoom-in inset of an overview panel.
-- "legitimate_timelapse_or_spatial": Same-figure live-cell time-lapse stills of the same field at sequential time points (e.g., 0 min vs 5 min) or spatial transcriptomics / Visium / UMAP multi-gene maps of the same tissue section colored by different genes.
+- "legitimate_timelapse_or_spatial": Live-cell time-lapse stills of the same field at sequential time points (e.g., 0 min vs 5 min) OR spatial transcriptomics / Visium / Slide-seq / UMAP multi-gene feature maps showing the SAME tissue section or embedding colored by different genes/clusters (note: spatial/UMAP gene-expression maps of the same biopsy can legitimately appear across different figures of the same paper when unrotated and unflipped).
 - "likely_false_positive": Non-biological match (identical plot axes, legends, schematic icons, scale bars, journal watermarks, or coincidental alignment on featureless background).
 - "uncertain": Insufficient visual or textual context to decide confidently.
 
-Important forensic rule: Rotated, flipped, or cross-figure/cross-paper biological overlaps are almost never legitimate colocalization, multichannel, or time-lapse views.
+Important forensic rule: Rotated, flipped, partial-crop shifted, Western blot, or cross-paper biological overlaps are almost never legitimate colocalization, multichannel, or time-lapse/spatial views.
 
 Respond strictly with valid JSON only:
 {
@@ -174,7 +177,8 @@ def _call_provider(
     user_prompt: str,
     api_key: str | None,
     base_url: str | None,
-) -> str:
+) -> tuple[str, int, int]:
+    """Invoke VLM provider and return (raw_text, prompt_tokens, completion_tokens)."""
     if provider == "gemini":
         key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
         if not key:
@@ -196,13 +200,29 @@ def _call_provider(
             "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
         }
         data = _http_post_json(endpoint, {"Content-Type": "application/json"}, payload)
-        return data["candidates"][0]["content"]["parts"][0]["text"]
+        usage = data.get("usageMetadata") or {}
+        return (
+            data["candidates"][0]["content"]["parts"][0]["text"],
+            int(usage.get("promptTokenCount", 0)),
+            int(usage.get("candidatesTokenCount", 0)),
+        )
 
-    if provider == "openai":
-        key = api_key or os.environ.get("OPENAI_API_KEY")
-        if not key:
-            raise RuntimeError("Missing OPENAI_API_KEY for --vlm openai")
-        endpoint = (base_url.rstrip("/") if base_url else "https://api.openai.com/v1") + "/chat/completions"
+    if provider in {"openai", "zhipu"}:
+        if provider == "zhipu":
+            key = (
+                api_key
+                or os.environ.get("ZHIPU_STANDARD_API_KEY")
+                or os.environ.get("ZHIPU_API_KEY")
+            )
+            if not key:
+                raise RuntimeError("Missing ZHIPU_STANDARD_API_KEY (or ZHIPU_API_KEY) for --vlm zhipu")
+            default_base = "https://open.bigmodel.cn/api/paas/v4"
+        else:
+            key = api_key or os.environ.get("OPENAI_API_KEY")
+            if not key:
+                raise RuntimeError("Missing OPENAI_API_KEY for --vlm openai")
+            default_base = "https://api.openai.com/v1"
+        endpoint = (base_url.rstrip("/") if base_url else default_base) + "/chat/completions"
         payload = {
             "model": model,
             "temperature": 0.0,
@@ -225,7 +245,12 @@ def _call_provider(
             {"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
             payload,
         )
-        return data["choices"][0]["message"]["content"]
+        usage = data.get("usage") or {}
+        return (
+            data["choices"][0]["message"]["content"],
+            int(usage.get("prompt_tokens", 0)),
+            int(usage.get("completion_tokens", 0)),
+        )
 
     if provider == "anthropic":
         key = api_key or os.environ.get("ANTHROPIC_API_KEY")
@@ -263,7 +288,12 @@ def _call_provider(
             },
             payload,
         )
-        return data["content"][0]["text"]
+        usage = data.get("usage") or {}
+        return (
+            data["content"][0]["text"],
+            int(usage.get("input_tokens", 0)),
+            int(usage.get("output_tokens", 0)),
+        )
 
     if provider == "ollama":
         endpoint = (base_url.rstrip("/") if base_url else "http://localhost:11434") + "/api/chat"
@@ -277,7 +307,11 @@ def _call_provider(
             ],
         }
         data = _http_post_json(endpoint, {"Content-Type": "application/json"}, payload)
-        return data["message"]["content"]
+        return (
+            data["message"]["content"],
+            int(data.get("prompt_eval_count", 0)),
+            int(data.get("eval_count", 0)),
+        )
 
     raise ValueError(f"Unsupported VLM provider: {provider}")
 
@@ -324,10 +358,10 @@ def _build_user_prompt(
         lines.append(f"Nearby Panel Labels (Panel B): {', '.join(labels_b) if labels_b else 'none'}")
 
     if caption_a and caption_b and caption_a != caption_b:
-        lines.append(f"Figure Caption (Panel A): {caption_a[:500]}")
-        lines.append(f"Figure Caption (Panel B): {caption_b[:500]}")
+        lines.append(f"Figure Caption (Panel A): {caption_a[:1600]}")
+        lines.append(f"Figure Caption (Panel B): {caption_b[:1600]}")
     elif caption_a or caption_b:
-        lines.append(f"Figure Caption: {(caption_a or caption_b)[:900]}")
+        lines.append(f"Figure Caption: {(caption_a or caption_b)[:1800]}")
 
     context_hint = getattr(match, "context_hint", None)
     if context_hint:
@@ -372,7 +406,7 @@ def critique_matches_with_vlm(
         )
 
         try:
-            raw_text = _call_provider(
+            call_res = _call_provider(
                 provider=provider,
                 model=model,
                 img_b64=img_b64,
@@ -380,15 +414,38 @@ def critique_matches_with_vlm(
                 api_key=config.vlm_api_key,
                 base_url=config.vlm_base_url,
             )
+            if isinstance(call_res, tuple):
+                raw_text, p_tok, c_tok = call_res
+            else:
+                raw_text, p_tok, c_tok = str(call_res), 0, 0
             verdict = _parse_verdict_json(raw_text, provider=provider, model=model)
+            verdict.prompt_tokens = p_tok
+            verdict.completion_tokens = c_tok
             match.vlm_verdict = verdict
 
             # Downgrade confident legitimate_* or likely_false_positive verdicts to Severity.LOW.
-            # Guardrail: HIGH severity matches are ONLY downgraded when same-figure and unrotated/unflipped.
+            # Guardrails:
+            # - MEDIUM severity matches downgrade at >= 0.75 confidence.
+            # - HIGH severity matches downgrade ONLY when unrotated, unflipped, non-WB, same-paper,
+            #   AND either same-figure OR full-frame (>=0.72 overlap) legitimate spatial/UMAP map.
             if verdict.verdict in LEGITIMATE_OR_FP_VERDICTS and verdict.confidence >= 0.75:
+                ctx_a = (panel_contexts or {}).get(match.panel_a_id)
+                ctx_b = (panel_contexts or {}).get(match.panel_b_id)
+                both_spatial_captions, _ = is_cross_figure_spatial_multigene_pair(ctx_a, ctx_b)
+                allow_cross_fig_spatial = (
+                    verdict.verdict == "legitimate_timelapse_or_spatial"
+                    and verdict.confidence >= 0.80
+                    and both_spatial_captions
+                    and not match.cross_paper
+                    and not rotated_or_flipped
+                    and match.detection_method != "wb_dense_ncc"
+                    and match.overlap_ratio >= 0.72
+                )
                 if match.severity == Severity.MEDIUM:
                     match.severity = Severity.LOW
-                elif match.severity == Severity.HIGH and same_figure and not rotated_or_flipped:
+                elif match.severity == Severity.HIGH and (
+                    (same_figure and not rotated_or_flipped) or allow_cross_fig_spatial
+                ):
                     match.severity = Severity.LOW
         except Exception as exc:
             if warnings is not None:

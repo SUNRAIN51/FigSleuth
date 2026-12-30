@@ -466,3 +466,70 @@ def test_mocked_vlm_critic_attaches_verdict_in_pipeline(tmp_path: Path):
     assert report.matches[0].vlm_verdict is not None
     assert report.matches[0].vlm_verdict.verdict == "likely_unexplained_reuse"
     assert report.matches[0].vlm_verdict.confidence == 0.96
+
+
+def test_cross_figure_spatial_multigene_helper_and_zhipu_vlm_tokens():
+    from figsleuth.context import is_cross_figure_spatial_multigene_pair
+
+    ok, reason = is_cross_figure_spatial_multigene_pair(
+        {"caption": "Fig 3. Spatial mapping of neuronal markers from Visium data."},
+        {"caption": "Fig 6. Spatial transcriptomics mapping of ECM remodeling."},
+    )
+    assert ok is True and "Spatial" in reason
+
+    no_ok, _ = is_cross_figure_spatial_multigene_pair(
+        {"caption": "Fig 3. Spatial mapping of neuronal markers from Visium data."},
+        {"caption": "Fig 5. Western blot analysis of actin and tubulin."},
+    )
+    assert no_ok is False
+
+    # Verify token usage propagation from _call_provider tuple return and zhipu default model
+    base = generate_microscopy_panel(899, style="histology")
+    h, w = base.shape[:2]
+    pa = Panel(
+        panel_id="p.pdf::p3_img1#P1",
+        image_id="p.pdf::p3_img1",
+        source_path="p.pdf",
+        source_name="p.pdf",
+        page_num=3,
+        panel_index=1,
+        bbox_in_image=(0, 0, w, h),
+        width=w,
+        height=h,
+        sha256="a",
+        rgb=base,
+    )
+    pb = Panel(
+        panel_id="p.pdf::p6_img2#P1",
+        image_id="p.pdf::p6_img2",
+        source_path="p.pdf",
+        source_name="p.pdf",
+        page_num=6,
+        panel_index=1,
+        bbox_in_image=(0, 0, w, h),
+        width=w,
+        height=h,
+        sha256="b",
+        rgb=base.copy(),
+    )
+    m = _make_dummy_match(pa, pb, severity=Severity.HIGH, rotation_deg=0.0, flipped_horizontal=False)
+    m.overlap_ratio = 0.95
+    fake_spatial = json.dumps(
+        {
+            "verdict": "legitimate_timelapse_or_spatial",
+            "confidence": 0.92,
+            "explanation": "Same Visium biopsy colored by different genes across figures.",
+        }
+    )
+    cfg = AuditConfig(vlm_provider="zhipu", vlm_api_key="test-key", min_severity=Severity.MEDIUM)
+    sp_contexts = {
+        pa.panel_id: {"caption": "Fig 3. Spatial mapping of neuronal markers from Visium data.", "nearby_labels": []},
+        pb.panel_id: {"caption": "Fig 6. Spatial transcriptomics mapping of ECM remodeling.", "nearby_labels": []},
+    }
+    with patch("figsleuth.vlm_critic._call_provider", return_value=(fake_spatial, 1120, 48)):
+        critique_matches_with_vlm([m], {pa.panel_id: pa, pb.panel_id: pb}, cfg, panel_contexts=sp_contexts)
+    assert m.vlm_verdict is not None
+    assert m.vlm_verdict.model == "glm-4v-flash"
+    assert m.vlm_verdict.prompt_tokens == 1120
+    assert m.vlm_verdict.completion_tokens == 48
+    assert m.severity == Severity.LOW
