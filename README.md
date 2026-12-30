@@ -6,7 +6,7 @@
 
 *Detect cropped, rotated, mirrored, scaled, brightness-adjusted, and smooth Western-blot panel reuse across manuscripts — 100% offline on multi-core CPU, with Two-Tier forensic triage, PDF caption/label context, an interactive Blink + Curtain Wipe HTML report, and optional VLM critic.*
 
-[![Version](https://img.shields.io/badge/version-0.3.0-0ea5e9.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.3.1-0ea5e9.svg)](pyproject.toml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
 [![CI](https://img.shields.io/badge/CI-59%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
@@ -62,7 +62,7 @@ Commercial image-duplication screeners (e.g., ImageTwin, Proofig) are expensive 
 ### 1. Install (Pure CPU, ~2 seconds with `uv`)
 
 ```bash
-git clone https://github.com/sumarilkkxx/FigSleuth.git
+git clone https://github.com/SUNRAIN51/FigSleuth.git
 cd FigSleuth
 uv sync
 ```

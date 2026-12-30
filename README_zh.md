@@ -6,7 +6,7 @@
 
 *100% 离线多核 CPU 运行：自动识别论文中跨图、跨论文的裁剪、旋转、镜像、缩放、亮度拉伸及低纹理 Western Blot 图像复用，支持双层取证分级（Two-Tier Triage）、PDF 图注/子图标签自动提取、自带「Auto-Blink 闪视 + Curtain Wipe 左右拉帘」的单文件交互式 HTML 报告、可选上下文增强 VLM 精排与 MCP 协议。*
 
-[![Version](https://img.shields.io/badge/version-0.3.0-0ea5e9.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.3.1-0ea5e9.svg)](pyproject.toml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
 [![CI](https://img.shields.io/badge/CI-59%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
@@ -43,7 +43,7 @@
 ### 1. 安装（纯 CPU，`< 120 MB`，无需 PyTorch）
 
 ```bash
-git clone https://github.com/sumarilkkxx/FigSleuth.git
+git clone https://github.com/SUNRAIN51/FigSleuth.git
 cd FigSleuth
 uv sync
 ```

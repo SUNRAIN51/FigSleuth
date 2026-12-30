@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "figsleuth"
-version = "0.3.0"
+version = "0.3.1"
 description = "Local-first, open-source biomedical PDF figure duplication & research integrity forensic screener with interactive Blink Comparator reports and optional VLM verification."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -55,9 +55,9 @@ dev = [
 figsleuth = "figsleuth.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/sumarilkkxx/FigSleuth"
-Repository = "https://github.com/sumarilkkxx/FigSleuth"
-Issues = "https://github.com/sumarilkkxx/FigSleuth/issues"
+Homepage = "https://github.com/SUNRAIN51/FigSleuth"
+Repository = "https://github.com/SUNRAIN51/FigSleuth"
+Issues = "https://github.com/SUNRAIN51/FigSleuth/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/figsleuth"]
