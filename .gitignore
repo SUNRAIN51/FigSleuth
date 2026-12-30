@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Downloaded benchmark PDFs and transient scan outputs
+benchmarks/pmc_downloads/
+benchmarks/out/
+outputs/
+*.html
+!docs/*.html
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

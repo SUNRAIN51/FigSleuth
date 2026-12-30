@@ -1,0 +1,106 @@
+"""Unit tests for geometric verification matcher and intra-panel copy-move detection."""
+
+from __future__ import annotations
+
+import hashlib
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "benchmarks"))
+
+from synthetic_suite import (  # noqa: E402
+    ATTACK_TYPES,
+    apply_attack,
+    generate_microscopy_panel,
+    inject_copy_move,
+)
+
+from figsleuth.features import extract_panel_features  # noqa: E402
+from figsleuth.matcher import detect_intra_panel_copy_move, verify_panel_pair  # noqa: E402
+from figsleuth.modality import classify_panel_modality  # noqa: E402
+from figsleuth.models import AuditConfig, Panel  # noqa: E402
+
+
+def _make_panel(rgb: np.ndarray, pid: str) -> Panel:
+    h, w = rgb.shape[:2]
+    p = Panel(
+        panel_id=pid,
+        image_id=pid,
+        source_path=f"{pid}.pdf",
+        source_name=f"{pid}.pdf",
+        page_num=1,
+        panel_index=1,
+        bbox_in_image=(0, 0, w, h),
+        width=w,
+        height=h,
+        sha256=hashlib.sha256(rgb.tobytes()).hexdigest(),
+        rgb=rgb,
+    )
+    return classify_panel_modality(p)
+
+
+@pytest.mark.parametrize("attack", ATTACK_TYPES)
+def test_detects_all_controlled_reuse_transforms(attack: str):
+    cfg = AuditConfig()
+    base = generate_microscopy_panel(301, style="fluorescence")
+    edited = apply_attack(base, attack)
+
+    pa = _make_panel(base, "A")
+    pb = _make_panel(edited, "B")
+    fa = extract_panel_features(pa, cfg)
+    fb = extract_panel_features(pb, cfg)
+
+    finding = verify_panel_pair(pa, fa, pb, fb, cfg, finding_idx=1)
+    assert finding is not None, f"Failed to detect attack: {attack}"
+    assert finding.warped_zncc >= 0.55
+    assert finding.inliers >= 12
+
+
+def test_rejects_distinct_same_style_microscopy_panels():
+    cfg = AuditConfig()
+    pa = _make_panel(generate_microscopy_panel(401, style="fluorescence"), "A")
+    pb = _make_panel(generate_microscopy_panel(402, style="fluorescence"), "B")
+    fa = extract_panel_features(pa, cfg)
+    fb = extract_panel_features(pb, cfg)
+    assert verify_panel_pair(pa, fa, pb, fb, cfg, finding_idx=1) is None
+
+
+def test_detects_intra_panel_copy_move_and_rejects_clean_panel():
+    cfg = AuditConfig(enable_copy_move=True)
+    clean_rgb = generate_microscopy_panel(501, h=380, w=420, style="histology")
+    tampered_rgb = inject_copy_move(clean_rgb)
+
+    clean_p = _make_panel(clean_rgb, "clean")
+    tampered_p = _make_panel(tampered_rgb, "tampered")
+
+    assert detect_intra_panel_copy_move(clean_p, extract_panel_features(clean_p, cfg), cfg, 1) is None
+    hit = detect_intra_panel_copy_move(tampered_p, extract_panel_features(tampered_p, cfg), cfg, 1)
+    assert hit is not None
+    assert hit.patch_zncc >= 0.68
+
+
+def test_suppresses_legitimate_same_figure_fluorescence_channel_split():
+    """Same-figure GFP (green-only) vs Merged fluorescence channels must not false-positive by default."""
+    cfg = AuditConfig()
+    merged = generate_microscopy_panel(611, style="fluorescence")
+    # Build monochromatic green GFP channel from the exact same field
+    gfp_only = np.zeros_like(merged)
+    gfp_only[:, :, 1] = merged[:, :, 1]
+
+    pa = _make_panel(merged, "fig1::P1")
+    pb = _make_panel(gfp_only, "fig1::P2")
+    # Same figure (image_id)
+    pa.image_id = "paper::p2_img1"
+    pb.image_id = "paper::p2_img1"
+
+    fa = extract_panel_features(pa, cfg)
+    fb = extract_panel_features(pb, cfg)
+
+    assert verify_panel_pair(pa, fa, pb, fb, cfg, 1) is None
+    # Opting into --include-multichannel surfaces it
+    cfg_inc = AuditConfig(include_multichannel_splits=True)
+    assert verify_panel_pair(pa, fa, pb, fb, cfg_inc, 1) is not None

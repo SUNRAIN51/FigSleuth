@@ -1,0 +1,75 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "figsleuth"
+version = "0.1.0"
+description = "Local-first, open-source biomedical PDF figure duplication & research integrity forensic screener with interactive Blink Comparator reports and optional VLM verification."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Quentin Deng" }
+]
+keywords = [
+  "research-integrity",
+  "image-forensics",
+  "biomedical",
+  "pdf",
+  "scientific-integrity",
+  "computer-vision",
+  "mcp",
+  "ai4science",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+  "Topic :: Scientific/Engineering :: Image Processing",
+]
+dependencies = [
+  "numpy>=1.26.0",
+  "opencv-python-headless>=4.9.0",
+  "pillow>=10.2.0",
+  "pymupdf>=1.24.0",
+]
+
+[project.optional-dependencies]
+vlm = [
+  "httpx>=0.27.0",
+]
+dev = [
+  "httpx>=0.27.0",
+  "matplotlib>=3.8.0",
+  "pytest>=8.0.0",
+  "ruff>=0.6.0",
+]
+
+[project.scripts]
+figsleuth = "figsleuth.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/sumarilkkxx/FigSleuth"
+Repository = "https://github.com/sumarilkkxx/FigSleuth"
+Issues = "https://github.com/sumarilkkxx/FigSleuth/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/figsleuth"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
