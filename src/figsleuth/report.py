@@ -90,10 +90,10 @@ def render_match_visuals(
     ann_b = img_b.copy()
     thick_a = max(2, min(ha, wa) // 90)
     thick_b = max(2, min(hb, wb) // 90)
-    if len(match.roi_polygon_a) == 4:
+    if len(match.roi_polygon_a) >= 3:
         pts_a = np.array(match.roi_polygon_a, dtype=np.int32).reshape((-1, 1, 2))
         cv2.polylines(ann_a, [pts_a], True, (34, 197, 94), thick_a)
-    if len(match.roi_polygon_b) == 4:
+    if len(match.roi_polygon_b) >= 3:
         pts_b = np.array(match.roi_polygon_b, dtype=np.int32).reshape((-1, 1, 2))
         cv2.polylines(ann_b, [pts_b], True, (244, 63, 94), thick_b)
 
@@ -153,14 +153,38 @@ def render_copy_move_visual(panel: Panel, finding: CopyMoveFinding) -> np.ndarra
     return vis
 
 
+def _format_context_hint(hint: str) -> str:
+    labels = {
+        "colocalization": "Colocalization",
+        "timelapse": "Time-Lapse",
+        "spatial_multigene": "Spatial Multi-Gene",
+        "multichannel": "Multichannel",
+        "zoom_inset": "Zoom Inset",
+    }
+    return labels.get(hint, hint.replace("_", " ").title())
+
+
+def _render_panel_labels(labels: list[str]) -> str:
+    cleaned = [lbl.strip() for lbl in labels if lbl and lbl.strip()]
+    if not cleaned:
+        return ""
+    chips = "".join(
+        f'<span class="label-chip">{html.escape(lbl)}</span>' for lbl in cleaned[:6]
+    )
+    return f' <span class="label-group" title="Nearby PDF panel labels">{chips}</span>'
+
+
 def export_csv_report(report: AuditReport, out_path: str | Path) -> Path:
     """Write cross-panel findings to a flat CSV spreadsheet for editors/reviewers."""
     p = Path(out_path)
     p.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = [
         "finding_id",
+        "alert_tier",
         "severity",
         "score",
+        "detection_method",
+        "context_hint",
         "cross_paper",
         "source_a",
         "page_a",
@@ -184,8 +208,11 @@ def export_csv_report(report: AuditReport, out_path: str | Path) -> Path:
             writer.writerow(
                 {
                     "finding_id": m.finding_id,
+                    "alert_tier": m.alert_tier,
                     "severity": m.severity.value,
                     "score": m.score,
+                    "detection_method": m.detection_method,
+                    "context_hint": m.context_hint or "",
                     "cross_paper": m.cross_paper,
                     "source_a": m.source_a,
                     "page_a": m.page_a,
@@ -230,16 +257,57 @@ def export_html_report(
         b64_lines = _encode_png_b64(vis["matches_canvas"], max_side=920)
 
         sev_cls = f"sev-{m.severity.value}"
+        is_tier1 = m.alert_tier == "tier1_anomaly"
+        card_tier_cls = "card-tier1" if is_tier1 else "card-tier2"
+        tier_badge = (
+            '<span class="pill pill-tier1">Tier 1 &middot; Anomaly</span>'
+            if is_tier1
+            else '<span class="pill pill-tier2">Tier 2 &middot; Same-Field Review</span>'
+        )
+        method_badge = (
+            '<span class="pill pill-method-wb">WB Dense NCC</span>'
+            if m.detection_method == "wb_dense_ncc"
+            else '<span class="pill pill-method-sift">RootSIFT Affine</span>'
+        )
+        hint_badge = (
+            f'<span class="pill pill-hint">Context: {html.escape(_format_context_hint(m.context_hint))}</span>'
+            if m.context_hint
+            else ""
+        )
         scope_tag = "cross-paper" if m.cross_paper else "within-paper"
         scope_badge = (
             '<span class="pill pill-purple">Cross-Paper</span>'
             if m.cross_paper
             else '<span class="pill pill-blue">Within-Paper</span>'
         )
+        labels_a_html = _render_panel_labels(m.labels_a)
+        labels_b_html = _render_panel_labels(m.labels_b)
+
+        context_block = ""
+        if m.context_note:
+            context_block = (
+                f'<div class="context-box"><strong>Caption / Label Context:</strong> '
+                f'{html.escape(m.context_note)}</div>'
+            )
+
+        caption_block = ""
+        if m.caption_excerpt:
+            caption_block = (
+                f'<details class="caption-details">'
+                f'<summary>Figure Caption Excerpt</summary>'
+                f'<p>{html.escape(m.caption_excerpt)}</p>'
+                f'</details>'
+            )
+
         vlm_block = ""
         if m.vlm_verdict is not None:
             vv = m.vlm_verdict
-            v_cls = "pill-red" if vv.verdict == "likely_reuse" else "pill-amber"
+            if vv.verdict in {"likely_reuse", "likely_unexplained_reuse"}:
+                v_cls = "pill-red"
+            elif vv.verdict.startswith("legitimate_") or vv.verdict == "likely_false_positive":
+                v_cls = "pill-green"
+            else:
+                v_cls = "pill-amber"
             vlm_block = (
                 f'<div class="vlm-box"><span class="pill {v_cls}">VLM Critic ({html.escape(vv.model)}): '
                 f'{html.escape(vv.verdict)} ({vv.confidence:.0%})</span> '
@@ -249,17 +317,20 @@ def export_html_report(
         fid = html.escape(m.finding_id)
         cards_html.append(
             f"""
-<article class="card finding-card" data-severity="{m.severity.value}" data-scope="{scope_tag}">
+<article class="card finding-card {card_tier_cls}" data-tier="{html.escape(m.alert_tier)}" data-method="{html.escape(m.detection_method)}" data-severity="{m.severity.value}" data-scope="{scope_tag}">
   <header class="card-head">
     <div class="card-title-row">
       <span class="fid">{fid}</span>
-      <span class="pill {sev_cls}">{m.severity.value.upper()} · {m.score:.2f}</span>
+      {tier_badge}
+      <span class="pill {sev_cls}">{m.severity.value.upper()} &middot; {m.score:.2f}</span>
+      {method_badge}
       {scope_badge}
       <span class="pill pill-cyan">{html.escape(m.transform_label)}</span>
+      {hint_badge}
     </div>
     <div class="pair-meta">
-      <div><span class="dot dot-green"></span><strong>Panel A:</strong> {html.escape(m.source_a)} · p.{m.page_a} · <code>{html.escape(m.panel_a_id)}</code></div>
-      <div><span class="dot dot-red"></span><strong>Panel B:</strong> {html.escape(m.source_b)} · p.{m.page_b} · <code>{html.escape(m.panel_b_id)}</code></div>
+      <div><span class="dot dot-green"></span><strong>Panel A:</strong> {html.escape(m.source_a)} &middot; p.{m.page_a} &middot; <code>{html.escape(m.panel_a_id)}</code>{labels_a_html}</div>
+      <div><span class="dot dot-red"></span><strong>Panel B:</strong> {html.escape(m.source_b)} &middot; p.{m.page_b} &middot; <code>{html.escape(m.panel_b_id)}</code>{labels_b_html}</div>
     </div>
     <div class="metrics-bar">
       <span>Inliers: <b>{m.inliers}</b></span>
@@ -270,6 +341,8 @@ def export_html_report(
       <span>Scale: <b>{0.5 * (m.scale_x + m.scale_y):.2f}&times;</b></span>
       <span>Rot: <b>{m.rotation_deg:+.1f}&deg;</b></span>
     </div>
+    {context_block}
+    {caption_block}
     {vlm_block}
   </header>
 
@@ -373,6 +446,22 @@ def export_html_report(
     )
 
     s = report.summary
+    tier1_count = s.get(
+        "tier1_anomaly_matches",
+        sum(1 for m in report.matches if m.alert_tier == "tier1_anomaly"),
+    )
+    tier2_count = s.get(
+        "tier2_same_field_matches",
+        sum(1 for m in report.matches if m.alert_tier == "tier2_same_field_review"),
+    )
+    tier1_high_count = s.get(
+        "tier1_high_matches",
+        sum(
+            1
+            for m in report.matches
+            if m.alert_tier == "tier1_anomaly" and m.severity.value == "high"
+        ),
+    )
     report_json_escaped = json.dumps(report.to_dict(), ensure_ascii=False).replace("</", "<\\/")
 
     html_doc = f"""<!DOCTYPE html>
@@ -401,14 +490,29 @@ def export_html_report(
   .stat {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }}
   .stat .k {{ color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }}
   .stat .v {{ font-size: 1.5rem; font-weight: 700; margin-top: 4px; }}
+  .stat .sub-k {{ color: var(--muted); font-size: 0.74rem; margin-top: 2px; }}
+  .stat-tier1 {{ border-color: rgba(244, 63, 94, 0.4); background: linear-gradient(180deg, rgba(244, 63, 94, 0.08), var(--surface)); }}
+  .stat-tier2 {{ border-color: rgba(245, 158, 11, 0.35); background: linear-gradient(180deg, rgba(245, 158, 11, 0.06), var(--surface)); }}
   .v-red {{ color: var(--red); }} .v-amber {{ color: var(--amber); }} .v-cyan {{ color: var(--cyan); }}
   .filters {{ display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }}
   .filter-btn {{ background: var(--surface); color: var(--muted); border: 1px solid var(--border); padding: 6px 12px; border-radius: 999px; cursor: pointer; font-size: 0.83rem; }}
   .filter-btn.active {{ background: rgba(56, 189, 248, 0.15); border-color: var(--cyan); color: #fff; }}
+  .filter-btn.filter-tier1 {{ border-color: rgba(244, 63, 94, 0.4); color: #fda4af; }}
+  .filter-btn.filter-tier1.active {{ background: rgba(244, 63, 94, 0.22); border-color: var(--red); color: #fff; }}
+  .filter-btn.filter-tier2 {{ border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; }}
+  .filter-btn.filter-tier2.active {{ background: rgba(245, 158, 11, 0.22); border-color: var(--amber); color: #fff; }}
   .card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 20px; }}
+  .card-tier1 {{ border-left: 4px solid var(--red); }}
+  .card-tier2 {{ border-left: 4px solid var(--amber); }}
   .card-title-row {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }}
   .fid {{ font-weight: 800; font-size: 1.05rem; font-family: ui-monospace, monospace; }}
   .pill {{ display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }}
+  .pill-tier1 {{ background: rgba(244, 63, 94, 0.22); color: #fecdd3; border: 1px solid rgba(244, 63, 94, 0.6); }}
+  .pill-tier2 {{ background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.45); }}
+  .pill-method-sift {{ background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); }}
+  .pill-method-wb {{ background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border: 1px solid rgba(168, 85, 247, 0.55); }}
+  .pill-hint {{ background: rgba(20, 184, 166, 0.18); color: #5eead4; border: 1px solid rgba(20, 184, 166, 0.45); }}
+  .pill-green {{ background: rgba(34, 197, 94, 0.18); color: #bbf7d0; border: 1px solid rgba(34, 197, 94, 0.45); }}
   .sev-high {{ background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.45); }}
   .sev-medium {{ background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45); }}
   .sev-low {{ background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.4); }}
@@ -417,12 +521,18 @@ def export_html_report(
   .pill-purple {{ background: rgba(168, 85, 247, 0.18); color: #d8b4fe; }}
   .pill-red {{ background: rgba(244, 63, 94, 0.18); color: #fda4af; }}
   .pill-amber {{ background: rgba(245, 158, 11, 0.18); color: #fcd34d; }}
-  .pair-meta {{ font-size: 0.86rem; color: var(--muted); display: grid; gap: 4px; margin-bottom: 10px; }}
+  .pair-meta {{ font-size: 0.86rem; color: var(--muted); display: grid; gap: 5px; margin-bottom: 10px; }}
   .pair-meta code {{ color: var(--text); background: var(--surface2); padding: 1px 6px; border-radius: 5px; font-size: 0.8rem; }}
+  .label-group {{ display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 6px; vertical-align: middle; }}
+  .label-chip {{ display: inline-block; background: rgba(56, 189, 248, 0.12); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 4px; padding: 0 6px; font-size: 0.74rem; font-family: ui-monospace, monospace; }}
   .dot {{ display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }}
   .dot-green {{ background: var(--green); }} .dot-red {{ background: var(--red); }}
-  .metrics-bar {{ display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.82rem; color: var(--muted); padding: 8px 12px; background: #0d1526; border-radius: 8px; margin-bottom: 12px; }}
+  .metrics-bar {{ display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.82rem; color: var(--muted); padding: 8px 12px; background: #0d1526; border-radius: 8px; margin-bottom: 10px; }}
   .metrics-bar b {{ color: var(--text); }}
+  .context-box {{ background: rgba(20, 184, 166, 0.08); border: 1px solid rgba(20, 184, 166, 0.3); color: #99f6e4; padding: 7px 12px; border-radius: 8px; font-size: 0.82rem; margin-bottom: 10px; }}
+  .caption-details {{ background: #0d1526; border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; margin-bottom: 10px; font-size: 0.82rem; color: var(--muted); }}
+  .caption-details summary {{ cursor: pointer; font-weight: 600; color: var(--text); user-select: none; }}
+  .caption-details p {{ margin: 8px 0 2px; line-height: 1.5; color: #cbd5e1; white-space: pre-wrap; }}
   .vlm-box {{ background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); padding: 8px 12px; border-radius: 8px; font-size: 0.84rem; margin-bottom: 12px; }}
   .tabs {{ display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 14px; flex-wrap: wrap; }}
   .tab-btn {{ background: transparent; color: var(--muted); border: 1px solid transparent; padding: 6px 12px; border-radius: 7px; cursor: pointer; font-size: 0.83rem; }}
@@ -482,13 +592,15 @@ def export_html_report(
     <div class="stat"><div class="k">Panels Segmented</div><div class="v">{s["panels_segmented"]}</div></div>
     <div class="stat"><div class="k">Bio Panels Screened</div><div class="v v-cyan">{s["panels_screened"]}</div></div>
     <div class="stat"><div class="k">Charts Filtered</div><div class="v">{s["panels_skipped_charts"]}</div></div>
-    <div class="stat"><div class="k">High Severity</div><div class="v v-red">{s["high_severity_matches"]}</div></div>
-    <div class="stat"><div class="k">Medium Severity</div><div class="v v-amber">{s["medium_severity_matches"]}</div></div>
+    <div class="stat stat-tier1"><div class="k">Tier 1 Anomalies</div><div class="v v-red">{tier1_count}</div><div class="sub-k">HIGH: {tier1_high_count}</div></div>
+    <div class="stat stat-tier2"><div class="k">Tier 2 Same-Field</div><div class="v v-amber">{tier2_count}</div><div class="sub-k">Verify Caption</div></div>
     <div class="stat"><div class="k">Total Runtime</div><div class="v">{s["timing_ms"]["total"]:.0f} ms</div></div>
   </section>
 
   <div class="filters">
     <button class="filter-btn active" onclick="filterCards('all', this)">All ({len(report.matches)})</button>
+    <button class="filter-btn filter-tier1" onclick="filterCards('tier1_anomaly', this)">Tier 1 Anomalies ({tier1_count})</button>
+    <button class="filter-btn filter-tier2" onclick="filterCards('tier2_same_field_review', this)">Tier 2 Same-Field Review ({tier2_count})</button>
     <button class="filter-btn" onclick="filterCards('high', this)">High ({s["high_severity_matches"]})</button>
     <button class="filter-btn" onclick="filterCards('medium', this)">Medium ({s["medium_severity_matches"]})</button>
     <button class="filter-btn" onclick="filterCards('cross-paper', this)">Cross-Paper ({s["cross_paper_matches"]})</button>
@@ -629,9 +741,10 @@ function filterCards(mode, btn) {{
   document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   document.querySelectorAll('.finding-card').forEach(card => {{
+    const tier = card.dataset.tier;
     const sev = card.dataset.severity;
     const scope = card.dataset.scope;
-    const show = (mode === 'all') || (mode === sev) || (mode === scope);
+    const show = (mode === 'all') || (mode === tier) || (mode === sev) || (mode === scope);
     card.style.display = show ? 'block' : 'none';
   }});
 }}
@@ -645,7 +758,7 @@ function downloadJson() {{
 }}
 
 function downloadCsv() {{
-  const cols = ['finding_id','severity','score','cross_paper','source_a','page_a','panel_a_id','source_b','page_b','panel_b_id','transform_label','inliers','warped_zncc','warped_grad_ncc','warped_ssim','overlap_ratio'];
+  const cols = ['finding_id','alert_tier','severity','score','detection_method','context_hint','cross_paper','source_a','page_a','panel_a_id','source_b','page_b','panel_b_id','transform_label','inliers','warped_zncc','warped_grad_ncc','warped_ssim','overlap_ratio'];
   const rows = [cols.join(',')];
   for (const m of REPORT_DATA.matches) {{
     rows.push(cols.map(c => JSON.stringify(m[c] ?? '')).join(','));

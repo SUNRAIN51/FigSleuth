@@ -46,6 +46,16 @@ TOOLS_SPEC = [
                     "description": "Include bar/line charts instead of focusing on bio-photos and blots.",
                     "default": False,
                 },
+                "enable_wb_dense": {
+                    "type": "boolean",
+                    "description": "Enable keypoint-free dense Western blot NCC matching.",
+                    "default": True,
+                },
+                "tier1_only": {
+                    "type": "boolean",
+                    "description": "Return only Tier-1 high-suspicion anomalies (hide Tier-2 same-figure overlaps).",
+                    "default": False,
+                },
                 "min_severity": {
                     "type": "string",
                     "enum": ["high", "medium", "low"],
@@ -72,6 +82,16 @@ TOOLS_SPEC = [
                     "type": "string",
                     "description": "Optional path to save an interactive HTML report.",
                 },
+                "enable_wb_dense": {
+                    "type": "boolean",
+                    "description": "Enable keypoint-free dense Western blot NCC matching.",
+                    "default": True,
+                },
+                "tier1_only": {
+                    "type": "boolean",
+                    "description": "Return only Tier-1 high-suspicion anomalies (hide Tier-2 same-figure overlaps).",
+                    "default": False,
+                },
                 "min_severity": {
                     "type": "string",
                     "enum": ["high", "medium", "low"],
@@ -96,7 +116,11 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         payload = {
             "tool": "FigSleuth",
             "version": __version__,
-            "mode": "local-first CPU deterministic geometric verification",
+            "mode": "local-first CPU deterministic geometric verification + dense WB NCC + PDF context triage",
+            "triage_tiers": {
+                "tier1_anomaly": "Cross-paper, cross-figure, rotated, flipped, partial cropped/shifted, scale-divergent, or WB dense NCC matches.",
+                "tier2_same_field_review": "Same-figure unrotated, unflipped near-1:1 full-frame overlaps (verify figure caption for colocalization/timelapse/spatial maps).",
+            },
             "supported_transforms": [
                 "exact reuse",
                 "partial crop",
@@ -104,6 +128,8 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 "horizontal & vertical flip",
                 "scale & aspect shift",
                 "brightness/contrast/gamma adjustment",
+                "keypoint-free Western blot dense NCC matching",
+                "PDF figure caption & nearby panel label context extraction",
                 "experimental high-texture intra-panel copy-move",
             ],
             "vlm_providers": ["gemini", "openai", "anthropic", "ollama"],
@@ -115,6 +141,8 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         cfg = AuditConfig(
             enable_copy_move=bool(arguments.get("enable_copy_move", False)),
             include_charts=bool(arguments.get("include_charts", False)),
+            enable_wb_dense=bool(arguments.get("enable_wb_dense", True)),
+            tier1_only=bool(arguments.get("tier1_only", False)),
             min_severity=Severity(arguments.get("min_severity", "medium")),
         )
         report, panel_map = audit_paths([target], cfg)
@@ -123,7 +151,14 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if html_out:
             saved_html = str(export_html_report(report, panel_map, html_out))
         result = {
+            "tool_version": report.tool_version,
             "summary": report.summary,
+            "triage_counts": {
+                "tier1_anomaly_matches": report.summary.get("tier1_anomaly_matches", 0),
+                "tier1_high_matches": report.summary.get("tier1_high_matches", 0),
+                "tier2_same_field_matches": report.summary.get("tier2_same_field_matches", 0),
+                "wb_dense_matches": report.summary.get("wb_dense_matches", 0),
+            },
             "matches": [m.to_dict() for m in report.matches],
             "copy_moves": [c.to_dict() for c in report.copy_moves],
             "html_report": saved_html,
@@ -135,6 +170,8 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "scan_folder":
         folder = Path(arguments["folder_path"])
         cfg = AuditConfig(
+            enable_wb_dense=bool(arguments.get("enable_wb_dense", True)),
+            tier1_only=bool(arguments.get("tier1_only", False)),
             min_severity=Severity(arguments.get("min_severity", "medium")),
         )
         report, panel_map = audit_paths([folder], cfg)
@@ -143,7 +180,14 @@ def _handle_tool_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if html_out:
             saved_html = str(export_html_report(report, panel_map, html_out))
         result = {
+            "tool_version": report.tool_version,
             "summary": report.summary,
+            "triage_counts": {
+                "tier1_anomaly_matches": report.summary.get("tier1_anomaly_matches", 0),
+                "tier1_high_matches": report.summary.get("tier1_high_matches", 0),
+                "tier2_same_field_matches": report.summary.get("tier2_same_field_matches", 0),
+                "wb_dense_matches": report.summary.get("wb_dense_matches", 0),
+            },
             "matches": [m.to_dict() for m in report.matches],
             "html_report": saved_html,
             "warnings": report.warnings,

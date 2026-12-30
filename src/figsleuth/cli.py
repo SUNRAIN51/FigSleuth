@@ -73,6 +73,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Report same-figure magnified zoom-in insets, suppressed by default.",
     )
     scan.add_argument(
+        "--no-wb-dense",
+        action="store_true",
+        help="Disable keypoint-free dense Western blot NCC matching.",
+    )
+    scan.add_argument(
+        "--tier1-only",
+        action="store_true",
+        help="Only report Tier-1 high-suspicion anomalies (hide Tier-2 same-figure full-frame overlaps).",
+    )
+    scan.add_argument(
         "--workers",
         type=int,
         default=0,
@@ -96,7 +106,7 @@ def _build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--fail-on-high",
         action="store_true",
-        help="Exit with status code 2 if any HIGH severity overlaps are detected (useful for CI).",
+        help="Exit with status code 2 if any Tier-1 HIGH severity anomalies are detected (useful for CI).",
     )
 
     sub.add_parser(
@@ -115,6 +125,8 @@ def _run_scan(args: argparse.Namespace) -> int:
         include_charts=bool(args.include_charts),
         include_multichannel_splits=bool(args.include_multichannel),
         include_zoom_insets=bool(args.include_zoom_insets),
+        enable_wb_dense=not bool(args.no_wb_dense),
+        tier1_only=bool(args.tier1_only),
         enable_copy_move=bool(args.copy_move),
         max_workers=int(args.workers),
         min_severity=Severity(args.min_severity),
@@ -133,16 +145,24 @@ def _run_scan(args: argparse.Namespace) -> int:
     )
     print(
         f"[FigSleuth] Cross-panel matches: {s['total_matches']} "
-        f"(HIGH={s['high_severity_matches']}, MEDIUM={s['medium_severity_matches']}, "
+        f"(Tier-1 Anomalies={s['tier1_anomaly_matches']} [HIGH={s['tier1_high_matches']}], "
+        f"Tier-2 Same-Field={s['tier2_same_field_matches']}, "
         f"cross-paper={s['cross_paper_matches']})"
     )
     if cfg.enable_copy_move:
         print(f"[FigSleuth] Experimental copy-move hits: {s['copy_move_findings']}")
 
     for m in report.matches[:10]:
+        tier_tag = "T1" if m.alert_tier == "tier1_anomaly" else "T2"
+        extra = []
+        if m.detection_method == "wb_dense_ncc":
+            extra.append("WB-Dense")
+        if m.context_hint:
+            extra.append(f"hint={m.context_hint}")
+        extra_str = f" [{' | '.join(extra)}]" if extra else ""
         print(
-            f"  - {m.finding_id} [{m.severity.value.upper():6s} | score={m.score:.2f}] "
-            f"{m.panel_a_id} <-> {m.panel_b_id} | {m.transform_label} "
+            f"  - {m.finding_id} [{tier_tag} {m.severity.value.upper():6s} | score={m.score:.2f}] "
+            f"{m.panel_a_id} <-> {m.panel_b_id} | {m.transform_label}{extra_str} "
             f"(inliers={m.inliers}, ZNCC={m.warped_zncc:.3f}, gradNCC={m.warped_grad_ncc:.3f})"
         )
 
@@ -158,7 +178,7 @@ def _run_scan(args: argparse.Namespace) -> int:
         cp = export_csv_report(report, args.csv_out)
         print(f"[FigSleuth] CSV report saved: {cp.resolve()}")
 
-    if args.fail_on_high and s["high_severity_matches"] > 0:
+    if args.fail_on_high and s["tier1_high_matches"] > 0:
         return 2
     return 0
 

@@ -249,9 +249,11 @@ def _verify_warped_overlap(
     eroded_mask = cv2.erode(warped_mask, kernel, iterations=1) > 200
 
     valid_px = int(np.count_nonzero(eroded_mask))
-    min_area = float(min(ha * wa, hb * wb))
-    overlap_ratio = valid_px / max(min_area, 1.0)
-    if valid_px < 400 or overlap_ratio < 0.05:
+    frac_a = valid_px / max(float(ha * wa), 1.0)
+    det = max(abs(float(np.linalg.det(fit.matrix[:, :2]))), 1e-6)
+    frac_b = min(1.0, (valid_px / det) / max(float(hb * wb), 1.0))
+    overlap_ratio = min(1.0, min(frac_a, frac_b))
+    if valid_px < 400 or max(frac_a, frac_b) < 0.05:
         return overlap_ratio, 0.0, 0.0, 0.0, [], []
 
     # Take the higher of raw ZNCC and CLAHE ZNCC (CLAHE rescues extreme gamma/contrast edits)
@@ -482,7 +484,7 @@ def verify_panel_pair(
     overlap_ratio, zncc_val, grad_ncc, ssim_val, poly_a, poly_b = _verify_warped_overlap(
         feat_a, feat_b, best_fit
     )
-    if overlap_ratio < 0.05:
+    if not poly_a or not poly_b:
         return None
 
     # Suppress legitimate same-figure magnified zoom-in insets unless explicitly enabled
@@ -581,7 +583,7 @@ def verify_panel_pair(
     in_a_list = in_a_orig[::step].tolist()
     in_b_list = in_b_orig[::step].tolist()
 
-    return MatchFinding(
+    finding = MatchFinding(
         finding_id=f"M-{finding_idx:03d}",
         panel_a_id=panel_a.panel_id,
         panel_b_id=panel_b.panel_id,
@@ -611,7 +613,48 @@ def verify_panel_pair(
         roi_polygon_b=poly_b,
         inlier_points_a=in_a_list,
         inlier_points_b=in_b_list,
+        detection_method="rootsift_affine",
     )
+    finding.alert_tier = classify_alert_tier(finding, panel_a, panel_b)
+    return finding
+
+
+def classify_alert_tier(
+    match: MatchFinding,
+    panel_a: Panel | None = None,
+    panel_b: Panel | None = None,
+) -> str:
+    """Classify a verified match into Tier 1 (Anomaly) vs Tier 2 (Same-Figure Review).
+
+    Tier 1 (`tier1_anomaly` — High-Suspicion Anomaly):
+      - Keypoint-free Western blot dense match (`detection_method == "wb_dense_ncc"`)
+      - Cross-paper reuse (`cross_paper == True`)
+      - Cross-figure reuse (`panel_a.image_id != panel_b.image_id`)
+      - Horizontally or vertically flipped (`flipped_horizontal == True`)
+      - Rotated (`|norm_rot| > 5.0` deg)
+      - Partial / cropped / shifted overlap (`overlap_ratio < 0.78`)
+      - Scale outside near-1:1 bounds (`avg_scale < 0.85` or `avg_scale > 1.18`)
+
+    Tier 2 (`tier2_same_field_review` — Same-Figure Identical Field, Verify Caption):
+      - Same figure (`panel_a.image_id == panel_b.image_id`), not cross-paper, unrotated
+        (`|norm_rot| <= 5.0` deg), unflipped, near-1:1 full-frame overlap
+        (`overlap_ratio >= 0.78` and `0.85 <= avg_scale <= 1.18`), RootSIFT match.
+    """
+    if match.detection_method == "wb_dense_ncc":
+        return "tier1_anomaly"
+    if match.cross_paper:
+        return "tier1_anomaly"
+    if panel_a is not None and panel_b is not None and panel_a.image_id != panel_b.image_id:
+        return "tier1_anomaly"
+    if match.flipped_horizontal:
+        return "tier1_anomaly"
+    norm_rot = abs(((match.rotation_deg + 180.0) % 360.0) - 180.0)
+    if norm_rot > 5.0:
+        return "tier1_anomaly"
+    avg_scale = 0.5 * (match.scale_x + match.scale_y)
+    if match.overlap_ratio < 0.78 or avg_scale < 0.85 or avg_scale > 1.18:
+        return "tier1_anomaly"
+    return "tier2_same_field_review"
 
 
 def find_cross_panel_matches(
@@ -685,10 +728,18 @@ def find_cross_panel_matches(
                 if res is not None:
                     findings.append(res)
 
-    # Sort deterministically by severity (HIGH first), then forensic score, inliers, and panel IDs
+    # Sort deterministically: Tier 1 anomalies first, then severity (HIGH first), score, inliers, panel IDs
+    tier_order = {"tier1_anomaly": 1, "tier2_same_field_review": 0}
     sev_order = {Severity.HIGH: 2, Severity.MEDIUM: 1, Severity.LOW: 0}
     findings.sort(
-        key=lambda f: (sev_order[f.severity], f.score, f.inliers, f.panel_a_id, f.panel_b_id),
+        key=lambda f: (
+            tier_order.get(f.alert_tier, 0),
+            sev_order[f.severity],
+            f.score,
+            f.inliers,
+            f.panel_a_id,
+            f.panel_b_id,
+        ),
         reverse=True,
     )
     for idx, f in enumerate(findings, start=1):

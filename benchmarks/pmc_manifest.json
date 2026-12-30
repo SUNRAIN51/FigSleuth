@@ -79,7 +79,12 @@
       "journal": "PLoS One",
       "license": "CC-BY",
       "retraction_notice_pmcid": "PMC10637638",
-      "documented_issue": "Fig 4c panel partially overlaps with another experimental condition."
+      "documented_issue": "CROSS-PAPER: Fig 4c partially overlaps with Fig 11c of Salama et al., Sci Rep 6:29646 (2016; doi 10.1038/srep29646, PMC4962080), and Fig 7c with a separate 2012 paper. No documented within-paper overlap; a single-PDF scan cannot catch this case without the source paper.",
+      "cross_paper_reference": {
+        "pmcid": "PMC4962080",
+        "doi": "10.1038/srep29646",
+        "note": "Europe PMC render returned HTTP 403 and nature.com returned HTTP 503 to the benchmark fetcher; not auto-downloaded."
+      }
     }
   ],
   "clean_controls": [

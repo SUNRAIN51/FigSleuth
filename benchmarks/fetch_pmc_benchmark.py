@@ -20,7 +20,8 @@ from figsleuth.models import AuditConfig, Severity  # noqa: E402
 from figsleuth.pipeline import audit_paths  # noqa: E402
 from figsleuth.report import export_html_report  # noqa: E402
 
-HEADERS = {"User-Agent": "FigSleuth-Benchmark/0.1 (Research Integrity Open-Source Tool)"}
+HEADERS = {"User-Agent": "FigSleuth-Benchmark/0.3 (Research Integrity Open-Source Tool)"}
+TIER1 = "tier1_anomaly"
 
 
 def _download_pdf(pmcid: str, doi: str, dest: Path) -> bool:
@@ -85,7 +86,9 @@ def main() -> int:
 
             report, panel_map = audit_paths([pdf_path], cfg)
             s = report.summary
-            top = report.matches[0] if report.matches else None
+            t1 = [m for m in report.matches if m.alert_tier == TIER1]
+            t2 = [m for m in report.matches if m.alert_tier != TIER1]
+            top = t1[0] if t1 else (report.matches[0] if report.matches else None)
             row = {
                 "pmcid": pmcid,
                 "doi": doi,
@@ -98,17 +101,40 @@ def main() -> int:
                 "total_matches": s["total_matches"],
                 "high_matches": s["high_severity_matches"],
                 "medium_matches": s["medium_severity_matches"],
+                "tier1_matches": len(t1),
+                "tier1_high_matches": sum(1 for m in t1 if m.severity == Severity.HIGH),
+                "tier2_matches": len(t2),
+                "tier2_with_context_hint": sum(1 for m in t2 if m.context_hint),
+                "wb_dense_matches": s.get("wb_dense_matches", 0),
+                "context_hints": sorted({m.context_hint for m in report.matches if m.context_hint}),
+                "top_tier": top.alert_tier if top else "-",
+                "top_method": top.detection_method if top else "-",
+                "top_pages": [top.page_a, top.page_b] if top else [],
                 "top_transform": top.transform_label if top else "-",
                 "top_inliers": top.inliers if top else 0,
                 "top_zncc": top.warped_zncc if top else 0.0,
+                "tier1_findings": [
+                    {
+                        "pages": [m.page_a, m.page_b],
+                        "panels": [m.panel_a_id.split("::")[-1], m.panel_b_id.split("::")[-1]],
+                        "method": m.detection_method,
+                        "transform": m.transform_label,
+                        "severity": m.severity.value,
+                        "inliers": m.inliers,
+                        "zncc": round(m.warped_zncc, 3),
+                    }
+                    for m in t1[:8]
+                ],
                 "runtime_ms": s["timing_ms"]["total"],
             }
             results.append(row)
             print(
                 f"  {pmcid:<12} | panels={s['panels_segmented']:>3} (screened={s['panels_screened']:>3}, "
                 f"charts={s['panels_skipped_charts']:>2}) | matches={s['total_matches']:>2} "
-                f"(H={s['high_severity_matches']}, M={s['medium_severity_matches']}) | "
-                f"top={row['top_transform']} (in={row['top_inliers']}, zncc={row['top_zncc']:.3f}) | "
+                f"(H={s['high_severity_matches']}, M={s['medium_severity_matches']}) "
+                f"T1={row['tier1_matches']} (T1-H={row['tier1_high_matches']}) T2={row['tier2_matches']} "
+                f"WB={row['wb_dense_matches']} | top={row['top_transform']} [{row['top_method']}] "
+                f"(in={row['top_inliers']}, zncc={row['top_zncc']:.3f}) | "
                 f"{row['runtime_ms']:.0f} ms"
             )
             if args.save_html and report.matches:
@@ -117,15 +143,26 @@ def main() -> int:
     eval_pos = [r for r in results if r["group"] == "retracted_positive" and r["status"] == "evaluated"]
     eval_neg = [r for r in results if r["group"] == "clean_control" and r["status"] == "evaluated"]
     pos_hit = sum(1 for r in eval_pos if r["total_matches"] > 0)
+    pos_hit_t1 = sum(1 for r in eval_pos if r["tier1_matches"] > 0)
     neg_fp = sum(1 for r in eval_neg if r["total_matches"] > 0)
+    neg_fp_t1 = sum(1 for r in eval_neg if r["tier1_matches"] > 0)
+    neg_fp_t1_high = sum(1 for r in eval_neg if r["tier1_high_matches"] > 0)
 
     summary = {
         "evaluated_retracted": len(eval_pos),
         "retracted_detected": pos_hit,
+        "retracted_detected_tier1": pos_hit_t1,
         "paper_level_recall": round(pos_hit / max(len(eval_pos), 1), 4),
+        "paper_level_recall_tier1": round(pos_hit_t1 / max(len(eval_pos), 1), 4),
         "evaluated_clean_controls": len(eval_neg),
         "clean_controls_with_fp": neg_fp,
+        "clean_controls_with_tier1": neg_fp_t1,
+        "clean_controls_with_tier1_high": neg_fp_t1_high,
+        "clean_total_alerts": sum(r["total_matches"] for r in eval_neg),
+        "clean_tier1_alerts": sum(r["tier1_matches"] for r in eval_neg),
+        "clean_tier1_high_alerts": sum(r["tier1_high_matches"] for r in eval_neg),
         "paper_level_fpr": round(neg_fp / max(len(eval_neg), 1), 4),
+        "paper_level_fpr_tier1": round(neg_fp_t1 / max(len(eval_neg), 1), 4),
         "results": results,
     }
     (out_dir / "pmc_benchmark_results.json").write_text(
@@ -133,8 +170,13 @@ def main() -> int:
     )
     print("\n=== Real-World CC-BY PMC Summary ===")
     print(
-        f"Retracted Detected: {pos_hit}/{len(eval_pos)} ({summary['paper_level_recall']:.1%}) | "
-        f"Clean Control Paper FPR: {neg_fp}/{len(eval_neg)} ({summary['paper_level_fpr']:.1%})"
+        f"Retracted Detected: any={pos_hit}/{len(eval_pos)} ({summary['paper_level_recall']:.1%}), "
+        f"Tier-1={pos_hit_t1}/{len(eval_pos)} ({summary['paper_level_recall_tier1']:.1%}) | "
+        f"Clean Paper FPR: any={neg_fp}/{len(eval_neg)} ({summary['paper_level_fpr']:.1%}), "
+        f"Tier-1={neg_fp_t1}/{len(eval_neg)} ({summary['paper_level_fpr_tier1']:.1%}), "
+        f"Tier-1 HIGH={neg_fp_t1_high}/{len(eval_neg)} | "
+        f"Clean alerts total={summary['clean_total_alerts']} Tier-1={summary['clean_tier1_alerts']} "
+        f"(T1-HIGH={summary['clean_tier1_high_alerts']})"
     )
     return 0
 

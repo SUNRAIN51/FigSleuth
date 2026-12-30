@@ -34,22 +34,47 @@ DEFAULT_MODELS = {
     "ollama": "qwen2.5vl:7b",
 }
 
+VALID_VLM_VERDICTS = frozenset(
+    {
+        "likely_unexplained_reuse",
+        "legitimate_colocalization",
+        "legitimate_multichannel_or_zoom",
+        "legitimate_timelapse_or_spatial",
+        "likely_false_positive",
+        "uncertain",
+    }
+)
+
+LEGITIMATE_OR_FP_VERDICTS = frozenset(
+    {
+        "legitimate_colocalization",
+        "legitimate_multichannel_or_zoom",
+        "legitimate_timelapse_or_spatial",
+        "likely_false_positive",
+    }
+)
+
 CRITIC_SYSTEM_PROMPT = """You are a forensic biomedical image-integrity reviewer assisting human editors.
-You are shown a composite verification image with THREE panels left-to-right:
+You are shown a composite verification image with THREE panels left-to-right, plus optional extracted Figure Caption and Nearby Panel Labels from the source PDF:
 1) Panel A (with green overlap ROI box)
 2) Panel B (with red overlap ROI box)
 3) 50/50 Geometric Overlay (Panel B warped into Panel A's frame using recovered affine transform)
 
-Decide whether the overlap represents a LIKELY BIOLOGICAL IMAGE REUSE or a LIKELY FALSE POSITIVE.
-False positives include:
-- Identical plot axes, legends, schematic icons, scale bars, or journal watermarks
-- Two clearly distinct biological fields that only aligned by coincidence on featureless background
+Classify the candidate overlap into EXACTLY ONE structured forensic verdict:
+- "likely_unexplained_reuse": Biological image content (cells, tissue, Western blot bands) appears reused across different experimental conditions, separate figures, or different papers without legitimate explanation—especially when rotated, mirrored/flipped, shifted/cropped, or labeled with distinct experimental groups.
+- "legitimate_colocalization": Same-figure, unrotated, unflipped panels displaying different molecular markers/stains of the same field of view for colocalization (e.g., Phalloidin vs IntAct/FLAG/antibody grayscale or color splits).
+- "legitimate_multichannel_or_zoom": Same-figure fluorescence channel split (e.g., DAPI vs GFP vs Merge) or magnified zoom-in inset of an overview panel.
+- "legitimate_timelapse_or_spatial": Same-figure live-cell time-lapse stills of the same field at sequential time points (e.g., 0 min vs 5 min) or spatial transcriptomics / Visium / UMAP multi-gene maps of the same tissue section colored by different genes.
+- "likely_false_positive": Non-biological match (identical plot axes, legends, schematic icons, scale bars, journal watermarks, or coincidental alignment on featureless background).
+- "uncertain": Insufficient visual or textual context to decide confidently.
+
+Important forensic rule: Rotated, flipped, or cross-figure/cross-paper biological overlaps are almost never legitimate colocalization, multichannel, or time-lapse views.
 
 Respond strictly with valid JSON only:
 {
-  "verdict": "likely_reuse" | "likely_false_positive" | "uncertain",
+  "verdict": "likely_unexplained_reuse" | "legitimate_colocalization" | "legitimate_multichannel_or_zoom" | "legitimate_timelapse_or_spatial" | "likely_false_positive" | "uncertain",
   "confidence": 0.0 to 1.0,
-  "explanation": "1-2 concise sentences citing concrete visual evidence."
+  "explanation": "1-2 concise sentences citing concrete visual and caption/label evidence."
 }
 """
 
@@ -116,7 +141,9 @@ def _parse_verdict_json(text: str, provider: str, model: str) -> VlmVerdict:
     try:
         parsed = json.loads(candidate)
         verdict = str(parsed.get("verdict", "uncertain")).strip().lower()
-        if verdict not in {"likely_reuse", "likely_false_positive", "uncertain"}:
+        if verdict == "likely_reuse":
+            verdict = "likely_unexplained_reuse"
+        if verdict not in VALID_VLM_VERDICTS:
             verdict = "uncertain"
         conf = float(parsed.get("confidence", 0.5))
         conf = max(0.0, min(1.0, conf))
@@ -207,7 +234,7 @@ def _call_provider(
         endpoint = (base_url.rstrip("/") if base_url else "https://api.anthropic.com") + "/v1/messages"
         payload = {
             "model": model,
-            "max_tokens": 350,
+            "max_tokens": 400,
             "temperature": 0.0,
             "system": CRITIC_SYSTEM_PROMPT,
             "messages": [
@@ -255,13 +282,69 @@ def _call_provider(
     raise ValueError(f"Unsupported VLM provider: {provider}")
 
 
+def _is_rotated_or_flipped(match: MatchFinding) -> bool:
+    if match.flipped_horizontal:
+        return True
+    norm_rot = ((float(match.rotation_deg) + 180.0) % 360.0) - 180.0
+    return abs(norm_rot) > 5.0
+
+
+def _build_user_prompt(
+    match: MatchFinding,
+    pa: Panel,
+    pb: Panel,
+    same_figure: bool,
+    panel_contexts: dict[str, dict[str, Any]] | None,
+) -> str:
+    ctx_a = (panel_contexts or {}).get(match.panel_a_id, {})
+    ctx_b = (panel_contexts or {}).get(match.panel_b_id, {})
+
+    caption_a = str(ctx_a.get("caption", "") or "").strip()
+    caption_b = str(ctx_b.get("caption", "") or "").strip()
+    if not caption_a and not caption_b:
+        fallback_cap = str(getattr(match, "caption_excerpt", "") or "").strip()
+        if fallback_cap:
+            caption_a = fallback_cap
+
+    labels_a = [str(x).strip() for x in (ctx_a.get("nearby_labels") or getattr(match, "labels_a", None) or []) if str(x).strip()]
+    labels_b = [str(x).strip() for x in (ctx_b.get("nearby_labels") or getattr(match, "labels_b", None) or []) if str(x).strip()]
+
+    lines = [
+        f"Candidate pair {match.finding_id}: {match.panel_a_id} (page {match.page_a}) vs "
+        f"{match.panel_b_id} (page {match.page_b}).",
+        f"Same figure: {'yes' if same_figure else 'no'} | Cross-paper: {'yes' if match.cross_paper else 'no'}.",
+        f"Detected transform: {match.transform_label} "
+        f"(rotation={match.rotation_deg:.1f} deg, flipped={match.flipped_horizontal}).",
+        f"Geometric inliers: {match.inliers}, Warped ZNCC: {match.warped_zncc:.3f}, "
+        f"Gradient NCC: {match.warped_grad_ncc:.3f}, Overlap: {match.overlap_ratio:.2%}.",
+    ]
+
+    if labels_a or labels_b:
+        lines.append(f"Nearby Panel Labels (Panel A): {', '.join(labels_a) if labels_a else 'none'}")
+        lines.append(f"Nearby Panel Labels (Panel B): {', '.join(labels_b) if labels_b else 'none'}")
+
+    if caption_a and caption_b and caption_a != caption_b:
+        lines.append(f"Figure Caption (Panel A): {caption_a[:500]}")
+        lines.append(f"Figure Caption (Panel B): {caption_b[:500]}")
+    elif caption_a or caption_b:
+        lines.append(f"Figure Caption: {(caption_a or caption_b)[:900]}")
+
+    context_hint = getattr(match, "context_hint", None)
+    if context_hint:
+        lines.append(f"Deterministic context cue: {context_hint}")
+
+    lines.append("Return JSON verdict.")
+    return "\n".join(lines)
+
+
 def critique_matches_with_vlm(
     matches: list[MatchFinding],
     panel_map: dict[str, Panel],
     config: AuditConfig,
     warnings: list[str] | None = None,
+    panel_contexts: dict[str, dict[str, Any]] | None = None,
 ) -> list[MatchFinding]:
-    """Optionally review top candidate pairs using a VLM critic to reject residual false positives."""
+    """Optionally review top candidate pairs using a VLM critic to filter legitimate overlaps & FPs."""
     if not config.vlm_provider or not matches:
         return matches
 
@@ -275,16 +358,19 @@ def critique_matches_with_vlm(
         pb = panel_map.get(match.panel_b_id)
         if pa is None or pb is None:
             continue
+
+        same_figure = (not match.cross_paper) and (pa.image_id == pb.image_id)
+        rotated_or_flipped = _is_rotated_or_flipped(match)
         jpeg_bytes = _build_triptych_jpeg(pa, pb, match)
         img_b64 = base64.b64encode(jpeg_bytes).decode("ascii")
-        user_prompt = (
-            f"Candidate pair {match.finding_id}: {match.panel_a_id} (page {match.page_a}) vs "
-            f"{match.panel_b_id} (page {match.page_b}).\n"
-            f"Detected transform: {match.transform_label}. "
-            f"Geometric inliers: {match.inliers}, Warped ZNCC: {match.warped_zncc:.3f}, "
-            f"Gradient NCC: {match.warped_grad_ncc:.3f}, Overlap: {match.overlap_ratio:.2%}.\n"
-            "Return JSON verdict."
+        user_prompt = _build_user_prompt(
+            match=match,
+            pa=pa,
+            pb=pb,
+            same_figure=same_figure,
+            panel_contexts=panel_contexts,
         )
+
         try:
             raw_text = _call_provider(
                 provider=provider,
@@ -296,13 +382,14 @@ def critique_matches_with_vlm(
             )
             verdict = _parse_verdict_json(raw_text, provider=provider, model=model)
             match.vlm_verdict = verdict
-            # Downgrade confident VLM false-positive rejections on borderline matches
-            if (
-                verdict.verdict == "likely_false_positive"
-                and verdict.confidence >= 0.80
-                and match.severity == Severity.MEDIUM
-            ):
-                match.severity = Severity.LOW
+
+            # Downgrade confident legitimate_* or likely_false_positive verdicts to Severity.LOW.
+            # Guardrail: HIGH severity matches are ONLY downgraded when same-figure and unrotated/unflipped.
+            if verdict.verdict in LEGITIMATE_OR_FP_VERDICTS and verdict.confidence >= 0.75:
+                if match.severity == Severity.MEDIUM:
+                    match.severity = Severity.LOW
+                elif match.severity == Severity.HIGH and same_figure and not rotated_or_flipped:
+                    match.severity = Severity.LOW
         except Exception as exc:
             if warnings is not None:
                 warnings.append(f"VLM review skipped for {match.finding_id}: {exc}")

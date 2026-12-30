@@ -128,6 +128,13 @@ class MatchFinding:
     inlier_points_a: list[list[float]] = field(default_factory=list)
     inlier_points_b: list[list[float]] = field(default_factory=list)
     vlm_verdict: VlmVerdict | None = None
+    alert_tier: str = "tier1_anomaly"  # "tier1_anomaly" | "tier2_same_field_review"
+    detection_method: str = "rootsift_affine"  # "rootsift_affine" | "wb_dense_ncc"
+    context_hint: str | None = None
+    context_note: str | None = None
+    caption_excerpt: str | None = None
+    labels_a: list[str] = field(default_factory=list)
+    labels_b: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -174,6 +181,9 @@ class AuditConfig:
     include_multichannel_splits: bool = False
     include_zoom_insets: bool = False
     suppress_text_keypoints: bool = True
+    enable_wb_dense: bool = True
+    extract_context: bool = True
+    tier1_only: bool = False
     enable_copy_move: bool = False
     max_workers: int = 0  # 0 = auto (min(8, os.cpu_count()))
     min_severity: Severity = Severity.MEDIUM
