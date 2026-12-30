@@ -73,26 +73,40 @@ def _to_rootsift(desc: np.ndarray | None) -> np.ndarray | None:
     return np.sqrt(d / l1)
 
 
-def _build_non_text_mask(gray_work: np.ndarray) -> np.ndarray:
-    """Create a 255-valid mask suppressing black-on-white printed label text (e.g. 'c-Myc', 'Tubulin').
+def _build_non_text_mask(rgb_work: np.ndarray, gray_work: np.ndarray) -> np.ndarray:
+    """Create a 255-valid mask suppressing printed label overlays on both light and dark canvases.
 
-    Printed figure labels sit on near-pure-white canvas (>= 240) with sharp dark ink (< 115)
-    and minimal midtone biological gradient. Masking these zones prevents unrelated Western
-    blots from matching purely on shared protein names or axis labels.
+    Handles:
+    1) Black-on-white labels (e.g., Western blot protein names 'c-Myc', 'Tubulin', axis titles).
+    2) Pure achromatic white-on-black fluorescence overlay text (e.g., 'Phase', 'Merge', 'DAPI',
+       'IMC6', scale bars) while preserving colored fluorescent cells and smooth tissue gradients.
     """
-    white = (gray_work >= 238).astype(np.float32)
+    chroma = np.max(rgb_work, axis=2).astype(np.int16) - np.min(rgb_work, axis=2).astype(np.int16)
+    achromatic = chroma <= 28
+
+    # 1) Black ink on pure white canvas
+    white = ((gray_work >= 238) & achromatic).astype(np.float32)
     dark_ink = (gray_work <= 115).astype(np.float32)
-    midtone = ((gray_work > 115) & (gray_work < 238)).astype(np.float32)
+    midtone_light = ((gray_work > 115) & (gray_work < 238)).astype(np.float32)
 
     k = (17, 17)
     white_frac = cv2.blur(white, k)
     ink_frac = cv2.blur(dark_ink, k)
-    mid_frac = cv2.blur(midtone, k)
+    mid_light_frac = cv2.blur(midtone_light, k)
+    is_light_bg_text = (white_frac >= 0.42) & (ink_frac >= 0.04) & (mid_light_frac <= 0.32)
 
-    # Local white-canvas printed text region: lots of pure white + sharp dark strokes + low midtone
-    is_text = (white_frac >= 0.42) & (ink_frac >= 0.04) & (mid_frac <= 0.32)
-    # Dilate text suppression slightly so letter halos don't produce keypoints
-    text_u8 = cv2.dilate(is_text.astype(np.uint8) * 255, np.ones((7, 7), dtype=np.uint8), iterations=1)
+    # 2) Pure achromatic white text on dark fluorescence background
+    dark_bg = (gray_work <= 35).astype(np.float32)
+    white_ink = ((gray_work >= 210) & achromatic).astype(np.float32)
+    midtone_dark = ((gray_work > 35) & (gray_work < 210)).astype(np.float32)
+
+    dark_bg_frac = cv2.blur(dark_bg, k)
+    white_ink_frac = cv2.blur(white_ink, k)
+    mid_dark_frac = cv2.blur(midtone_dark, k)
+    is_dark_bg_text = (dark_bg_frac >= 0.32) & (white_ink_frac >= 0.04) & (mid_dark_frac <= 0.36)
+
+    is_text = is_light_bg_text | is_dark_bg_text
+    text_u8 = cv2.dilate(is_text.astype(np.uint8) * 255, np.ones((9, 9), dtype=np.uint8), iterations=1)
     valid = (text_u8 == 0).astype(np.uint8) * 255
     # Safety: never suppress > 80% of an entire panel
     if float(np.mean(valid > 0)) < 0.20:
@@ -175,8 +189,12 @@ def extract_panel_features(panel: Panel, config: AuditConfig) -> PanelFeatures:
     d_hashes = _dihedral_dhashes(gray_clahe)
     q_hashes = _quadrant_dhashes(gray_clahe)
 
-    valid_mask = _build_non_text_mask(gray_work)
-    valid_mask_hflip = cv2.flip(valid_mask, 1)
+    if config.suppress_text_keypoints:
+        valid_mask = _build_non_text_mask(rgb_work, gray_work)
+        valid_mask_hflip = cv2.flip(valid_mask, 1)
+    else:
+        valid_mask = None
+        valid_mask_hflip = None
 
     kp_pts, desc = _extract_rootsift(gray_clahe, mask=valid_mask)
     gray_hflip = cv2.flip(gray_clahe, 1)

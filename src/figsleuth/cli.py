@@ -68,6 +68,17 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Report same-figure fluorescence channel splits (e.g., DAPI vs Merged), suppressed by default.",
     )
     scan.add_argument(
+        "--include-zoom-insets",
+        action="store_true",
+        help="Report same-figure magnified zoom-in insets, suppressed by default.",
+    )
+    scan.add_argument(
+        "--workers",
+        type=int,
+        default=0,
+        help="Worker threads for parallel CPU processing (0 = auto, 1 = single-threaded).",
+    )
+    scan.add_argument(
         "--min-severity",
         choices=["high", "medium", "low"],
         default="medium",
@@ -103,7 +114,9 @@ def _run_scan(args: argparse.Namespace) -> int:
     cfg = AuditConfig(
         include_charts=bool(args.include_charts),
         include_multichannel_splits=bool(args.include_multichannel),
+        include_zoom_insets=bool(args.include_zoom_insets),
         enable_copy_move=bool(args.copy_move),
+        max_workers=int(args.workers),
         min_severity=Severity(args.min_severity),
         vlm_provider=args.vlm_provider,
         vlm_model=args.vlm_model,

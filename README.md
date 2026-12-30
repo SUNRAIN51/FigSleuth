@@ -4,20 +4,21 @@
 
 **Local-First, Open-Source Biomedical PDF Figure Duplication & Research Integrity Screener**
 
-*Detect cropped, rotated, mirrored, scaled, and brightness-adjusted panel reuse across manuscripts — 100% offline on CPU, with an interactive Blink Comparator HTML report and optional VLM critic.*
+*Detect cropped, rotated, mirrored, scaled, and brightness-adjusted panel reuse across manuscripts — 100% offline on multi-core CPU, with an interactive Blink + Curtain Wipe HTML report and optional VLM critic.*
 
+[![Version](https://img.shields.io/badge/version-0.2.0-0ea5e9.svg)](pyproject.toml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
-[![CI](https://img.shields.io/badge/CI-pytest%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
-[![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20Server-a855f7.svg)](#mcp-server-antigravity--claude-code--cursor)
+[![CI](https://img.shields.io/badge/CI-27%20tests%20%2B%20ruff-38bdf8.svg)](.github/workflows/ci.yml)
+[![MCP Ready](https://img.shields.io/badge/MCP-Stdio%20Server-a855f7.svg)](#4-mcp-server-antigravity--claude-code--cursor)
 
 **English** | [简体中文](README_zh.md)
 
 <br />
 
-<img src="assets/real_ccby_pmc4019472_showcase.png" width="96%" alt="FigSleuth catching a 180-degree rotated IHC partial overlap in real CC-BY retracted paper PMC4019472" />
+<img src="assets/figsleuth_blink_demo.gif" width="88%" alt="FigSleuth interactive Curtain Wipe and Auto-Blink demo on real CC-BY retracted paper PMC4019472" />
 
-*Real-world CC-BY retracted paper (`PMC4019472`, officially retracted in `PMC10990211`): FigSleuth automatically segmented 69 panels, filtered 27 charts, and caught a 180° rotated + 75% cropped IHC overlap (`321` verified geometric inliers, `Warped ZNCC = 0.932`) in **4.4 seconds on CPU**, completely offline.*
+*Live forensic walkthrough on real CC-BY retracted paper `PMC4019472` (Retraction Notice `PMC10990211`): FigSleuth automatically split 72 panels, filtered 29 charts, and exposed a 180° rotated + 75% cropped IHC reuse (`321` verified geometric inliers, `Warped ZNCC = 0.932`) in **3.4 seconds on CPU**, completely offline.*
 
 </div>
 
@@ -25,37 +26,35 @@
 
 ## Why FigSleuth?
 
-Commercial image-duplication screeners (e.g., ImageTwin, Proofig) are expensive closed-source cloud SaaS products that require uploading unpublished manuscripts to external servers. Meanwhile, most open-source scripts on GitHub either handle only pre-cropped single images or flood users with false positives from bar charts, printed Western-blot labels (`Tubulin`, `c-Myc`), and legitimate fluorescence channel splits (`GFP` vs `Merged`).
+Commercial image-duplication screeners (e.g., ImageTwin, Proofig) are expensive closed-source cloud SaaS tools requiring upload of unpublished manuscripts. Meanwhile, open-source scripts on GitHub either handle only pre-cropped single images or drown users in false alarms from bar charts, printed protein labels (`c-Myc`, `Tubulin`, white-on-black `Phase | Merge` fluorescence text), legitimate multi-channel fluorescence splits (`GFP` vs `Merged`), and magnified zoom insets.
 
-**FigSleuth** bridges this gap for **researchers, PIs, peer reviewers, and AI4Science engineers**:
+**FigSleuth v0.2** solves these real-world biomedical failure modes locally on CPU:
 
-| Capability | Commercial Cloud SaaS | Naive Hash Scripts | **FigSleuth** |
+| Capability | Commercial Cloud SaaS | Naive Hash Scripts | **FigSleuth v0.2** |
 | :--- | :---: | :---: | :---: |
 | **100% Local & Air-Gapped (Zero Cloud Upload)** | ❌ | ✅ | ✅ |
-| **End-to-End PDF → Auto Panel Segmentation** | ✅ | ❌ | ✅ |
+| **End-to-End PDF → Guillotine + T-Junction Pinwheel Panel Split** | ✅ | ❌ | ✅ |
 | **Crop + Arbitrary Rotation + H/V Flip + Gamma Invariant** | ✅ | ❌ | ✅ |
-| **Chart / BioRender / White-Text Label FP Suppression** | ✅ | ❌ | ✅ |
-| **Legitimate Fluorescence Channel Split/Merge Filter** | ✅ | ❌ | ✅ |
-| **Interactive Offline Blink & Opacity Overlay Report** | Proprietary UI | ❌ | ✅ (Single HTML file) |
-| **Optional Surgical VLM Critic (`--vlm`) & MCP Server** | ❌ | ❌ | ✅ |
+| **Chart / BioRender / Dual-Polarity Text-Label Masking** | ✅ | ❌ | ✅ |
+| **Legitimate Fluorescence Channel Split & Zoom-Inset Filter** | ✅ | ❌ | ✅ |
+| **Offline HTML Report (Auto-Blink + Curtain Wipe + Diff Map)** | Proprietary UI | ❌ | ✅ (Single HTML file) |
+| **Multi-Threaded CPU Engine + Optional `--vlm` Critic + MCP** | ❌ | ❌ | ✅ |
 | **Install Footprint (No PyTorch / No GPU Required)** | Cloud | Light | **Pure CPU (`< 120 MB`)** |
 
 ---
 
-## Key Features
+## Key Features (v0.2.0)
 
-- **End-to-End PDF & Folder Screening**: Drop a single manuscript (`paper.pdf`), standalone figures, or an entire lab folder (`./lab_papers/`) for **within-paper + cross-paper** panel reuse detection.
-- **Biomedical-Aware Anti-False-Positive Guardrails**:
-  - Rejects multi-page repeated journal headers/logos automatically (`>= 3` pages).
-  - Splits composite multi-panel figures (both white-gutter brightfield/IHC and black-gutter fluorescence montages) and trims outer label bands.
-  - Filters bar charts, line graphs, and flat vector illustrations (`modality.py`), masks black-on-white protein text labels (`c-Myc`, `P-Tyr STAT1`, `Tubulin`) before keypoint matching (`features.py`), and suppresses legitimate same-figure fluorescence channel splits (`DAPI` / `GFP` / `Merged`) via warped-ROI RGB channel-drop physics (`matcher.py`).
-- **Full 2D Similarity + Reflection Geometric Verification**:
-  - CLAHE + RootSIFT (with low-contrast & ORB fallbacks) matched across both normal and horizontally flipped orientations — mathematically covering exact reuse, partial crops, scaling, `90°/180°/270°` & arbitrary rotations, and horizontal/vertical mirroring.
-  - Verified with well-conditioned RANSAC affine geometry, spatial spread entropy, warped-ROI **ZNCC**, **Sobel Gradient NCC**, and local **SSIM**.
-- **Experimental High-Texture Intra-Panel Copy-Move (`--copy-move`)**: Strictly gated to high-texture biological photography (`bio_photo`) to catch cloned cell patches without false-alarming on smooth Western blot lanes.
-- **Single-File Interactive HTML Forensic Report**: Zero external CDN dependencies — email to a co-author or PI and open directly in any browser with **Warped 50/50 Opacity Slider**, **Auto-Blink Comparator**, **Aligned Structural Diff Heatmap**, **Annotated ROI Boxes**, **Inlier Keypoint Lines**, and one-click **JSON / CSV export**.
-- **Optional Surgical VLM Critic (`--vlm`)**: Runs *only* on top flagged candidate triptychs using `gemini`, `openai`-compatible (DeepSeek/OpenRouter/vLLM), `anthropic`, or 100% local `ollama` (`qwen2.5vl`).
-- **Zero-Dependency MCP Server (`figsleuth mcp`)**: Plugs straight into Antigravity, Claude Code, or Cursor so AI agents can verify paper PDFs locally.
+- **Multi-Threaded End-to-End PDF & Folder Screening**: Scan a single PDF (`paper.pdf`), loose figures, or an entire lab directory (`./lab_papers/`) for **within-paper + cross-paper** reuse. Multi-threaded CPU execution achieves **1.79× speedup** on giant 285-panel papers (`12.3s → 6.8s`) with **bit-for-bit identical deterministic results**.
+- **T-Junction / Pinwheel Composite Panel Splitter (`segment.py`)**: Combines polarity-aware recursive gutter projection (both light-canvas brightfield and dark-canvas fluorescence) with a **morphological connected-component fallback** and nested-bbox deduplication — breaking complex multi-column *PLoS* / *Nature* / *Cell* T-junction layouts (e.g., `PMC4583418` Fig. 2B).
+- **Biomedical-Aware Anti-False-Positive Stack (`-85.1%` clean-paper alerts on 20 real PDFs)**:
+  - Deduplicates multi-page journal headers/logos (`>= 3` pages).
+  - Filters bar/line charts, bimodal black-on-white rotated axis text labels, and flat-fill vector schematics (`modality.py`).
+  - Suppresses keypoints on **both black-on-white labels** (`c-Myc`, `Tubulin`) and **achromatic white-on-black fluorescence overlay text** (`Phase`, `Merge`, `IMC6`) before matching (`features.py`).
+  - Suppresses legitimate same-figure **multi-channel fluorescence splits** (`DAPI` / `GFP` / `Merged` via warped-ROI RGB channel-drop physics) and **same-figure magnified zoom insets** (`matcher.py`), both toggleable via CLI flags.
+- **Full 2D Similarity + Reflection Geometric Verification**: CLAHE + RootSIFT (with low-contrast & ORB fallbacks) matched across normal & horizontally flipped orientations, verified via well-conditioned RANSAC affine geometry, spatial spread entropy, warped-ROI **ZNCC**, **Sobel Gradient NCC**, and local **SSIM**.
+- **Interactive Offline HTML Forensic Report (`report.py`)**: Zero CDN dependencies — features **Auto-Blink Comparator** (with live Green ↔ Red frame flash & HUD badges + 3 speed presets), **Curtain Split Wipe**, **50/50 Opacity Slider**, **Original Unwarped Panel B Reference**, **Aligned Structural Diff Heatmap**, **Keypoint Match Lines**, and **JSON / CSV export**.
+- **Optional Surgical VLM Critic (`--vlm`) & Zero-Dependency MCP Server (`figsleuth mcp`)**: Run Gemini / OpenAI-compatible / Anthropic / local Ollama *only* on top flagged triptychs, or connect FigSleuth directly into Antigravity, Claude Code, or Cursor via stdio MCP.
 
 ---
 
@@ -69,9 +68,9 @@ cd FigSleuth
 uv sync
 ```
 
-*(Or with pip: `pip install -e .`; add optional httpx for VLM calls with `uv sync --extra vlm`.)*
+*(Or `pip install -e .`; install optional `httpx` for `--vlm` via `uv sync --extra vlm`.)*
 
-### 2. Scan a Paper or Lab Folder
+### 2. CLI Usage
 
 ```bash
 # Scan a single PDF (100% offline, generates interactive HTML report)
@@ -83,10 +82,13 @@ uv run figsleuth scan ./lab_manuscripts/ -o lab_audit.html
 # Enable experimental high-texture intra-panel copy-move detection
 uv run figsleuth scan manuscript.pdf --copy-move -o report.html
 
+# Control CPU threads or opt into suppressed categories
+uv run figsleuth scan manuscript.pdf --workers 4 --include-multichannel --include-zoom-insets
+
 # CI / pre-submission gate (exit code 2 if any HIGH severity overlaps exist)
 uv run figsleuth scan manuscript.pdf --fail-on-high -o none
 
-# Optional: run surgical VLM critic ONLY on flagged pairs (Gemini / OpenAI / Anthropic / local Ollama)
+# Optional: surgical VLM critic ONLY on flagged candidate pairs (Gemini / OpenAI / Anthropic / local Ollama)
 uv run figsleuth scan manuscript.pdf --vlm ollama --vlm-model qwen2.5vl:7b -o report.html
 ```
 
@@ -106,8 +108,6 @@ export_html_report(report, panel_map, "forensic_report.html")
 
 ### 4. MCP Server (Antigravity / Claude Code / Cursor)
 
-Add FigSleuth as a local stdio MCP server with zero extra dependencies:
-
 ```json
 {
   "mcpServers": {
@@ -123,13 +123,13 @@ Exposed tools: `scan_paper`, `scan_folder`, `get_engine_info`.
 
 ---
 
-## Benchmarks & Quantitative Evaluation
+## Benchmarks & Quantitative Ablation
 
-FigSleuth ships with a **two-layer reproducible benchmark suite** (no copyrighted PDFs are ever committed to this repository).
+FigSleuth ships with a **two-layer reproducible benchmark suite** (zero copyrighted PDFs committed; CC-BY papers are fetched on demand from official OA endpoints).
 
 ### Layer 1: Controlled Perturbation Stress Suite (`benchmarks/run_benchmark.py`)
 
-Evaluated on **22 synthetic multi-panel biomedical PDFs** (10 within-paper controlled attacks + 1 cross-paper rotated-crop reuse + 1 intra-panel copy-move + 10 clean hard-negative controls packed with same-style fluorescence/H&E/Western blots, bar charts, and 3-page repeated journal logos):
+22 synthetic multi-panel biomedical PDFs (10 within-paper controlled attacks + 1 cross-paper rotated-crop reuse + 1 intra-panel copy-move + 10 clean hard-negative controls packed with same-style fluorescence/H&E/Western blots, bar charts, and 3-page repeated journal logos):
 
 <p align="center">
   <img src="assets/benchmark_sensitivity.png" width="95%" alt="FigSleuth controlled perturbation stress benchmark sensitivity chart" />
@@ -137,80 +137,103 @@ Evaluated on **22 synthetic multi-panel biomedical PDFs** (10 within-paper contr
 
 | Metric | Measured Result (Pure Offline CPU) |
 | :--- | :---: |
-| **Precision** | **100.0%** (`12 / 12`) |
-| **Recall** | **100.0%** (`12 / 12`) |
-| **F1 Score** | **100.0%** |
+| **Precision / Recall / F1** | **100.0% / 100.0% / 100.0%** (`12 / 12` attacks caught) |
 | **Clean Hard-Negative Paper FPR** | **0.0%** (`0 / 10` PDFs) |
-| **Average Runtime** | **443 ms / case** |
+| **Average Runtime** | **446 ms / case** |
 
 <details>
 <summary>View per-attack synthetic stress breakdown (12/12 PASS, 10/10 CLEAN)</summary>
 
 | Case | Attack Type | Status | Inliers | Warped ZNCC | Runtime | Detected Transform Label |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| `pos_exact_reuse` | Exact copy | PASS | 345 | 1.000 | 486 ms | Exact / Near-Exact Reuse |
-| `pos_crop_55pct` | 55% partial crop | PASS | 213 | 0.908 | 523 ms | Scaled 0.73× + Cropped (52% overlap) |
-| `pos_rot_90` | 90° CW rotation | PASS | 262 | 0.990 | 462 ms | Rotated 90° |
-| `pos_rot_180` | 180° rotation | PASS | 602 | 0.943 | 500 ms | Rotated 180° |
+| `pos_exact_reuse` | Exact copy | PASS | 345 | 1.000 | 477 ms | Exact / Near-Exact Reuse |
+| `pos_crop_55pct` | 55% partial crop | PASS | 213 | 0.908 | 512 ms | Scaled 0.73× + Cropped (52% overlap) |
+| `pos_rot_90` | 90° CW rotation | PASS | 262 | 0.990 | 471 ms | Rotated 90° |
+| `pos_rot_180` | 180° rotation | PASS | 602 | 0.943 | 522 ms | Rotated 180° |
 | `pos_rot_270` | 270° CW rotation | PASS | 293 | 0.988 | 456 ms | Rotated 270° |
-| `pos_rot_arbitrary_17deg` | 17° arbitrary tilt | PASS | 316 | 0.995 | 497 ms | Rotated -17° + Scaled 0.85× + Cropped |
-| `pos_flip_horizontal` | Horizontal mirror | PASS | 300 | 1.000 | 450 ms | Horizontally Flipped |
-| `pos_flip_vertical` | Vertical mirror | PASS | 619 | 0.971 | 512 ms | Vertically Flipped |
-| `pos_brightness_contrast_gamma` | Gamma 0.72 + exposure | PASS | 228 | 0.986 | 457 ms | Contrast/Gamma Adjusted |
-| `pos_scale_075_jpeg_q45` | 0.75× scale + JPEG Q45 | PASS | 281 | 0.979 | 479 ms | Scaled 1.33× |
-| `cross_paper_rot90_crop` | Cross-PDF rot90 + crop | PASS | 76 | 0.959 | 338 ms | Rotated 90° + Scaled 0.73× + Cropped |
-| `pos_intra_copymove` | Feathered clone patch | PASS | 13 | 0.953 | 136 ms | Intra-Panel Copy-Move |
+| `pos_rot_arbitrary_17deg` | 17° arbitrary tilt | PASS | 316 | 0.995 | 494 ms | Rotated -17° + Scaled 0.85× + Cropped |
+| `pos_flip_horizontal` | Horizontal mirror | PASS | 300 | 1.000 | 467 ms | Horizontally Flipped |
+| `pos_flip_vertical` | Vertical mirror | PASS | 619 | 0.971 | 532 ms | Vertically Flipped |
+| `pos_brightness_contrast_gamma` | Gamma 0.72 + exposure | PASS | 228 | 0.986 | 481 ms | Contrast/Gamma Adjusted |
+| `pos_scale_075_jpeg_q45` | 0.75× scale + JPEG Q45 | PASS | 281 | 0.979 | 489 ms | Scaled 1.33× |
+| `cross_paper_rot90_crop` | Cross-PDF rot90 + crop | PASS | 76 | 0.959 | 346 ms | Rotated 90° + Scaled 0.73× + Cropped |
+| `pos_intra_copymove` | Feathered clone patch | PASS | 13 | 0.953 | 137 ms | Intra-Panel Copy-Move |
 | `neg_control_01..10` | 10 clean hard-negative PDFs | **CLEAN (10/10)** | 0 | 0.000 | ~444 ms | — |
 
 </details>
 
-<p align="center">
-  <img src="assets/forensic_showcase.png" width="90%" alt="Synthetic fluorescence 90-degree rotation showcase" />
-</p>
+---
 
-### Layer 2: Real-World CC-BY Open-Access PMC Evaluation (`benchmarks/fetch_pmc_benchmark.py`)
+### Layer 2: 20-Paper Real-World CC-BY Evaluation & 3-Stage Ablation (`2,397` Panels)
 
-Reproduce directly on live CC-BY open-access PDFs (5 officially retracted *PLoS ONE* papers with published image-overlap retraction notices + 5 clean 2025 *PLoS Biology* microscopy/WB hard-negative papers containing **696 segmented panels**):
+Reproduce directly on **20 live CC-BY open-access papers** (**10 officially retracted *PLoS ONE* image-duplication papers** with published retraction notices + **10 clean 2024–2025 *PLoS Biology* microscopy/WB hard-negative papers** containing **1,664 clean panels**):
 
 ```bash
 uv run python benchmarks/fetch_pmc_benchmark.py --save-html
+uv run python benchmarks/run_ablation.py
 ```
 
-| Paper (CC-BY) | Group | Panels (Screened / Charts Filtered) | Matches (HIGH / MED) | Top Verified Signal | Runtime |
-| :--- | :--- | :---: | :---: | :--- | :---: |
-| `PMC4019472` *(Notice `PMC10990211`)* | Retracted *PLoS ONE* | 69 (41 / 27) | **4 (3 H / 1 M)** | Cropped 39% (`in=172, ZNCC=0.990`) & Rot 180° (`in=321, ZNCC=0.932`) | 4.4 s |
-| `PMC4023980` *(Notice `PMC10986959`)* | Retracted *PLoS ONE* | 75 (45 / 29) | **2 (2 H / 0 M)** | Scaled/Cropped (`ZNCC=0.990`) & V-Flipped Transwell (`ZNCC=0.870`) | 5.0 s |
-| `PMC3595257` *(Notice `PMC11185450`)* | Retracted *PLoS ONE* | 41 (29 / 12) | **3 (2 H / 1 M)** | Exact/Near-Exact (`ZNCC=0.923`) | 4.1 s |
-| `PMC3585338` *(Notice `PMC10986984`)* | Retracted *PLoS ONE* | 21 (18 / 3) | **1 (0 H / 1 M)** | Partial Overlap (`in=38, ZNCC=0.503`) | 1.6 s |
-| `PMC4583418` *(Notice `PMC10863867`)* | Retracted *PLoS ONE* | 65 (17 / 48) | 0 *(Miss — see Limitations)* | — | 2.2 s |
-| `PMC12416842` | Clean *PLoS Biol* 2025 | 104 (48 / 56) | **0 (0 H / 0 M)** | Clean ✅ | 4.2 s |
-| `PMC12716710` | Clean *PLoS Biol* 2025 | 118 (48 / 70) | **0 (0 H / 0 M)** | Clean ✅ | 8.6 s |
-| `PMC12671742` | Clean *PLoS Biol* 2025 | 111 (74 / 37) | 2 (**0 H** / 2 M) | Illustrated diagram schematic *(VLM filter target)* | 9.1 s |
-| `PMC12539703` | Clean *PLoS Biol* 2025 | 81 (55 / 25) | 6 (**0 H** / 6 M) | Same-figure zoom inset + BioRender dish *(VLM filter target)* | 8.2 s |
-| `PMC12674569` | Clean *PLoS Biol* 2025 | 282 (146 / 134) | 4 (2 H / 2 M) | Multi-panel complex fluorescence / montage | 10.5 s |
+<p align="center">
+  <img src="assets/ablation_real_pmc.png" width="95%" alt="FigSleuth 3-stage anti-FP ablation chart across 20 real CC-BY papers" />
+</p>
 
-**Real-World Ablation Impact of Biomedical Anti-FP Guardrails** (across the 5 clean *PLoS Biology* 2025 papers, 696 panels):
-- Adding **white-background text-keypoint suppression + warped-ROI RGB fluorescence channel-drop filtering + vector illustration filtering** reduced total clean-control alerts from **31 → 12 (-61%)** and **HIGH-severity alerts from 14 → 2 (-86%)** while keeping **4/5** retracted papers detected in pure offline CPU mode!
+| Ablation Stage (20 Real CC-BY Papers · 2,397 Panels) | Retracted Recall | Clean-Control Total Alerts | Clean-Control HIGH Alerts | Avg Speed / Paper |
+| :--- | :---: | :---: | :---: | :---: |
+| **1. Raw CV Baseline** *(no biomedical filters)* | 9 / 10 (90.0%) | 651 | 322 | 6,550 ms |
+| **2. + Chart & Dual-Polarity Text-Label Guards** | 9 / 10 (90.0%) | 200 *(-69.3%)* | 121 *(-62.4%)* | 4,228 ms |
+| **3. + Multichannel & Zoom-Inset Guards (`v0.2 Default`)** | **8 / 10 (80.0%)** | **97 *(-85.1%)*** | **63 *(-80.4%)*** | **4,236 ms** |
+
+- **Parallel CPU Speedup**: On `PMC12674569` (**285 segmented panels**), single-thread `12,274 ms` → auto multi-thread **`6,851 ms` (`1.79×` faster, `exact_match = True`)**.
+- **Notable Boundary Case (`PMC10957077`)**: Nearly half of all remaining clean-control alerts (**48/97** total, **41/63** HIGH) come from a single cytoskeletal colocalization methods paper (*IntAct*, *PLoS Biol* 2024) showing 40+ side-by-side **grayscale-vs-grayscale colocalization pairs** of the exact same actin cell (endogenous Phalloidin vs IntAct-tagged actin, `ZNCC = 0.954`). Excluding this colocalization benchmark paper, the remaining **9 giant *PLoS Biology* controls (1,487 panels)** average only **5.4 total alerts / 2.4 HIGH alerts per paper**, with `PMC12416842` (145 panels) and `PMC11530026` (97 panels) achieving **0 false alarms** completely offline!
+
+<details>
+<summary>View full 20-paper real-world CC-BY breakdown (10 Retracted PLoS ONE + 10 Clean PLoS Biology)</summary>
+
+| Paper (CC-BY) | Group | Panels (Screened / Charts) | Matches (H / M) | Top Verified Signal | Runtime |
+| :--- | :--- | :---: | :---: | :--- | :---: |
+| `PMC4019472` *(Notice `PMC10990211`)* | Retracted *PLoS ONE* | 72 (42 / 29) | **4 (3 / 1)** | Cropped 39% (`in=165, ZNCC=0.990`) & Rot 180° (`ZNCC=0.932`) | 3.4 s |
+| `PMC4583418` *(Notice `PMC10863867`)* | Retracted *PLoS ONE* | 89 (40 / 49) | **6 (5 / 1)** | T-junction split! Cropped 19% (`in=84, ZNCC=0.995`) | 2.8 s |
+| `PMC4023980` *(Notice `PMC10986959`)* | Retracted *PLoS ONE* | 78 (46 / 31) | **2 (2 / 0)** | Exact/Near-Exact (`ZNCC=0.992`) & V-Flipped Transwell (`ZNCC=0.870`) | 3.8 s |
+| `PMC5411067` *(Notice `PMC10631659`)* | Retracted *PLoS ONE* | 57 (33 / 23) | **1 (1 / 0)** | Rotated 180° + Cropped 43% (`in=137, ZNCC=0.635`) | 4.7 s |
+| `PMC7870153` *(Notice `PMC10249793`)* | Retracted *PLoS ONE* | 109 (42 / 66) | **3 (1 / 2)** | Exact/Near-Exact (`in=45, ZNCC=0.741`) | 4.2 s |
+| `PMC4658131` *(Notice `PMC10662744`)* | Retracted *PLoS ONE* | 145 (98 / 46) | **1 (0 / 1)** | Cropped 15% (`in=51, ZNCC=0.834`) | 6.9 s |
+| `PMC3585338` *(Notice `PMC10986984`)* | Retracted *PLoS ONE* | 28 (25 / 3) | **1 (0 / 1)** | Partial Overlap (`in=36, ZNCC=0.471`) | 1.5 s |
+| `PMC3585331` *(Notice `PMC10538698`)* | Retracted *PLoS ONE* | 97 (51 / 46) | **1 (0 / 1)** | Partial Overlap (`in=46, ZNCC=0.451`) | 1.6 s |
+| `PMC3595257` *(Notice `PMC11185450`)* | Retracted *PLoS ONE* | 51 (40 / 11) | 0 | Low-texture WB similarity *(missed after strict text mask)* | 2.8 s |
+| `PMC4896442` *(Notice `PMC10637638`)* | Retracted *PLoS ONE* | 7 (7 / 0) | 0 | Very few raster panels extracted | 1.7 s |
+| `PMC12416842` | Clean *PLoS Biol* 2025 | 145 (84 / 61) | **0 (0 / 0)** | Clean ✅ | 2.9 s |
+| `PMC11530026` | Clean *PLoS Biol* 2024 | 97 (45 / 52) | **0 (0 / 0)** | Clean ✅ | 4.0 s |
+| `PMC11421793` | Clean *PLoS Biol* 2024 | 147 (91 / 56) | 1 (1 / 0) | Down from 75 → 1 after dark-bg text masking! | 4.1 s |
+| `PMC12674569` | Clean *PLoS Biol* 2025 | 285 (140 / 143) | 4 (3 / 1) | Complex montage panels | 6.5 s |
+| `PMC12716710` | Clean *PLoS Biol* 2025 | 176 (105 / 71) | 4 (3 / 1) | Complex montage panels | 6.7 s |
+| `PMC11602027` | Clean *PLoS Biol* 2024 | 135 (75 / 58) | 4 (2 / 2) | Time-lapse yeast microscopy frames | 4.2 s |
+| `PMC12671742` | Clean *PLoS Biol* 2025 | 146 (106 / 40) | 6 (1 / 5) | Shaded BioRender schematic / montage | 5.3 s |
+| `PMC11343613` | Clean *PLoS Biol* 2024 | 231 (188 / 42) | 9 (7 / 2) | Grayscale channel / time-series | 6.9 s |
+| `PMC12539703` | Clean *PLoS Biol* 2025 | 125 (97 / 27) | 21 (5 / 16) | Spatial transcriptomics maps (same tissue, diff genes) | 6.4 s |
+| `PMC10957077` | Clean *PLoS Biol* 2024 | 177 (145 / 32) | 48 (41 / 7) | Grayscale actin colocalization validation paper | 5.5 s |
+
+</details>
+
+<p align="center">
+  <img src="assets/real_ccby_pmc4019472_showcase.png" width="92%" alt="Static breakdown of PMC4019472 180-degree rotated overlap with 321 verified inliers" />
+</p>
 
 ---
 
-## Honest Limitations & Failure Modes
+## Honest Limitations & Roadmap
 
-Transparency matters in scientific software. Known limitations of the pure-offline v0.1 CPU engine:
+1. **Grayscale Colocalization Pairs & Spatial Transcriptomics Maps (`PMC10957077`, `PMC12539703`)**: Two grayscale images of the exact same cell imaged in two colocalizing channels — or the same spatial tissue slice colored by two different marker genes — are *geometrically identical by design*. Pure pixel geometry cannot distinguish them without reading figure captions; use `--vlm` or the interactive Blink Comparator for rapid human triage.
+2. **Smooth Low-Texture Western Blot Single-Band Splicing (`PMC3595257`)**: Removing printed label text (`c-Myc`, `Tubulin`) eliminated massive false positives on blots, while making smooth low-contrast gel bands harder for classical SIFT alone. *(v0.3 roadmap: optional lightweight ONNX DINOv2 / SuperPoint descriptor plugin.)*
+3. **No External Web Index**: Unlike commercial publisher hubs, FigSleuth screens only local PDFs and folders you supply (guaranteeing 100% manuscript privacy).
 
-1. **Tight Borderless Low-Res Montages (e.g., `PMC4583418` Fig. 2B)**: When a composite figure fuses many small low-resolution sub-panels with `<= 1px` seams, pure whitespace projection cannot cleanly split them, reducing recall on tiny sub-region overlaps. *(Planned v0.2 optional ONNX panel detector.)*
-2. **Legitimate Same-Figure Zoom Insets & Colored BioRender Cartoons**: Unrotated zoomed-in insets of the same tissue slice (`PMC12539703`) and heavily shaded vector cartoons (`PMC12671742`) share real geometric structure and can still surface as `MEDIUM` alerts in pure-offline mode — using `--vlm` cleanly triages these.
-3. **Low-Texture Western Blot Single-Band Splicing**: Smooth grayscale gel bands carry few SIFT keypoints; cross-panel full-blot reuse works well, whereas single-lane copy-move inside one smooth blot remains intentionally gated off in v0.1 to prevent false alarms.
-4. **No External 100M-Paper Web Index**: Unlike ImageTwin's proprietary database, FigSleuth screens the local PDF(s) and folders you provide (preserving 100% manuscript privacy).
-
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full mathematical pipeline specification.
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for mathematical details.
 
 ---
 
 ## Research Integrity Disclaimer
 
-> **FigSleuth is an automated anomaly-screening aid for human reviewers — NOT an automated arbiter of scientific misconduct.**
-> Visual overlaps flagged by FigSleuth can stem from legitimate experimental controls, multi-channel microscopy merges, zoomed-in insets, benign figure-assembly mistakes, or software compression artifacts. Always inspect flagged pairs visually (using the Blink Comparator) and verify raw source data before drawing conclusions.
+> **FigSleuth is an automated anomaly-screening aid for human reviewers — NOT an automated finding of scientific misconduct.**
+> Flagged visual overlaps may stem from legitimate colocalization controls, multi-channel microscopy merges, spatial multi-gene maps, time-lapse series, zoomed insets, or benign figure-assembly mistakes. Always verify flagged pairs visually with the Blink Comparator and inspect original raw data before drawing conclusions.
 
 ---
 

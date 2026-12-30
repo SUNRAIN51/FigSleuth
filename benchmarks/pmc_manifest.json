@@ -1,5 +1,5 @@
 {
-  "description": "Copyright-clean, CC-BY open-access biomedical benchmark manifest (never commits PDFs; downloaded on demand from official OA endpoints). All retracted entries cite their official published retraction notices documenting image duplication/overlap.",
+  "description": "Copyright-clean, 20-paper CC-BY open-access biomedical benchmark manifest (10 officially retracted PLoS ONE image-duplication papers + 10 clean 2024-2025 PLoS Biology hard-negative controls). Zero PDFs committed; downloaded on demand from official OA endpoints.",
   "retracted_positives": [
     {
       "pmcid": "PMC4019472",
@@ -7,8 +7,7 @@
       "journal": "PLoS One",
       "license": "CC-BY",
       "retraction_notice_pmcid": "PMC10990211",
-      "documented_issue": "Figure 3B (Palmitate+ SiNC) partially overlaps with Figure 4B (Palmitate- U-73122+) when rotated clockwise.",
-      "expected_modality": "microscopy_rotated_partial_overlap"
+      "documented_issue": "Figure 3B (Palmitate+ SiNC) partially overlaps with Figure 4B (Palmitate- U-73122+) when rotated clockwise; IHC panels overlap."
     },
     {
       "pmcid": "PMC4583418",
@@ -16,8 +15,7 @@
       "journal": "PLoS One",
       "license": "CC-BY",
       "retraction_notice_pmcid": "PMC10863867",
-      "documented_issue": "Fig 2B lower-right region of Ishikawa SALL4A panel overlaps with top-left region of Ishikawa SALL4B panel.",
-      "expected_modality": "microscopy_partial_overlap"
+      "documented_issue": "Fig 2B lower-right region of Ishikawa SALL4A panel overlaps with top-left region of Ishikawa SALL4B panel (T-junction composite figure)."
     },
     {
       "pmcid": "PMC3585338",
@@ -25,8 +23,7 @@
       "journal": "PLoS One",
       "license": "CC-BY",
       "retraction_notice_pmcid": "PMC10986984",
-      "documented_issue": "Figure 2a MHCC97H NT, MHCC97H CS, and MHCC97H N3S panels partially overlap despite representing different experimental conditions.",
-      "expected_modality": "microscopy_multi_panel_overlap"
+      "documented_issue": "Figure 2a MHCC97H NT, MHCC97H CS, and MHCC97H N3S panels partially overlap."
     },
     {
       "pmcid": "PMC4023980",
@@ -34,8 +31,7 @@
       "journal": "PLoS One",
       "license": "CC-BY",
       "retraction_notice_pmcid": "PMC10986959",
-      "documented_issue": "Figure 4C Migration Control vector and Invasion Control vector panels partially overlap.",
-      "expected_modality": "transwell_migration_overlap"
+      "documented_issue": "Figure 4C Migration Control vector and Invasion Control vector panels partially overlap (vertically flipped)."
     },
     {
       "pmcid": "PMC3595257",
@@ -43,8 +39,47 @@
       "journal": "PLoS One",
       "license": "CC-BY",
       "retraction_notice_pmcid": "PMC11185450",
-      "documented_issue": "Figure 9A H1 panel and Figure 9A Tubulin Western blot panel appear similar.",
-      "expected_modality": "western_blot_similarity"
+      "documented_issue": "Figure 9A H1 panel and Figure 9A Tubulin Western blot panel appear similar."
+    },
+    {
+      "pmcid": "PMC3585331",
+      "doi": "10.1371/journal.pone.0052469",
+      "journal": "PLoS One",
+      "license": "CC-BY",
+      "retraction_notice_pmcid": "PMC10538698",
+      "documented_issue": "Figure 3B Control RFP panels partially overlap despite representing different experimental conditions."
+    },
+    {
+      "pmcid": "PMC5411067",
+      "doi": "10.1371/journal.pone.0175807",
+      "journal": "PLoS One",
+      "license": "CC-BY",
+      "retraction_notice_pmcid": "PMC10631659",
+      "documented_issue": "Fig 3a SM-Only Day3 panel partially overlaps with SM-Only Day14 panel."
+    },
+    {
+      "pmcid": "PMC4658131",
+      "doi": "10.1371/journal.pone.0143438",
+      "journal": "PLoS One",
+      "license": "CC-BY",
+      "retraction_notice_pmcid": "PMC10662744",
+      "documented_issue": "Fig 2B aconitine panel appears similar to TIF panel in another figure."
+    },
+    {
+      "pmcid": "PMC7870153",
+      "doi": "10.1371/journal.pone.0225869",
+      "journal": "PLoS One",
+      "license": "CC-BY",
+      "retraction_notice_pmcid": "PMC10249793",
+      "documented_issue": "Fig 5C Bcl-2 and beta-actin panels appear similar when color levels are adjusted."
+    },
+    {
+      "pmcid": "PMC4896442",
+      "doi": "10.1371/journal.pone.0156022",
+      "journal": "PLoS One",
+      "license": "CC-BY",
+      "retraction_notice_pmcid": "PMC10637638",
+      "documented_issue": "Fig 4c panel partially overlaps with another experimental condition."
     }
   ],
   "clean_controls": [
@@ -53,40 +88,70 @@
       "doi": "10.1371/journal.pbio.3003520",
       "journal": "PLoS Biol",
       "license": "CC-BY",
-      "title": "A novel targeting domain directs essential components of the cytosolic iron-sulfur cluster assembly machinery.",
-      "notes": "Hard-negative control rich in immunofluorescence microscopy, Western blots, and bar charts."
+      "title": "A novel targeting domain directs essential components of the cytosolic iron-sulfur cluster assembly machinery."
     },
     {
       "pmcid": "PMC12671742",
       "doi": "10.1371/journal.pbio.3003506",
       "journal": "PLoS Biol",
       "license": "CC-BY",
-      "title": "RNG2 tethers the conoid to the apical polar ring in Toxoplasma gondii to enable parasite motility.",
-      "notes": "Hard-negative control with dense fluorescence microscopy panels and blots."
+      "title": "RNG2 tethers the conoid to the apical polar ring in Toxoplasma gondii to enable parasite motility."
     },
     {
       "pmcid": "PMC12539703",
       "doi": "10.1371/journal.pbio.3002893",
       "journal": "PLoS Biol",
       "license": "CC-BY",
-      "title": "Identification and characterization of tumor-associated astrocyte subpopulations.",
-      "notes": "Hard-negative control with immunofluorescence, IHC, and Western blots."
+      "title": "Identification and characterization of tumor-associated astrocyte subpopulations."
     },
     {
       "pmcid": "PMC12416842",
       "doi": "10.1371/journal.pbio.3003369",
       "journal": "PLoS Biol",
       "license": "CC-BY",
-      "title": "The interplay between Wnt and mTOR signaling modulates ciliogenesis in human retinal epithelial cells.",
-      "notes": "Hard-negative control with fluorescence microscopy and Western blots."
+      "title": "The interplay between Wnt and mTOR signaling modulates ciliogenesis in human retinal epithelial cells."
     },
     {
       "pmcid": "PMC12716710",
       "doi": "10.1371/journal.pbio.3003552",
       "journal": "PLoS Biol",
       "license": "CC-BY",
-      "title": "Aging-related peroxisomal dysregulation disrupts intestinal stem cell differentiation.",
-      "notes": "Hard-negative aging/immunology-adjacent control with microscopy, blots, and bar charts."
+      "title": "Aging-related peroxisomal dysregulation disrupts intestinal stem cell differentiation."
+    },
+    {
+      "pmcid": "PMC11530026",
+      "doi": "10.1371/journal.pbio.3002865",
+      "journal": "PLoS Biol",
+      "license": "CC-BY",
+      "title": "The development of hepatic steatosis depends on the presence of liver-innervating parasympathetic nerves."
+    },
+    {
+      "pmcid": "PMC11421793",
+      "doi": "10.1371/journal.pbio.3002809",
+      "journal": "PLoS Biol",
+      "license": "CC-BY",
+      "title": "Alveolin proteins in the Toxoplasma inner membrane complex form a highly interconnected network."
+    },
+    {
+      "pmcid": "PMC11343613",
+      "doi": "10.1371/journal.pbio.3002745",
+      "journal": "PLoS Biol",
+      "license": "CC-BY",
+      "title": "Toxoplasma gondii rhoptry discharge factor 3 is essential for invasion and microtubule-associated vesicle transport."
+    },
+    {
+      "pmcid": "PMC11602027",
+      "doi": "10.1371/journal.pbio.3002491",
+      "journal": "PLoS Biol",
+      "license": "CC-BY",
+      "title": "Rho1 and Rgf1 establish a new actin-dependent signal to determine growth poles in yeast."
+    },
+    {
+      "pmcid": "PMC10957077",
+      "doi": "10.1371/journal.pbio.3002551",
+      "journal": "PLoS Biol",
+      "license": "CC-BY",
+      "title": "IntAct: A nondisruptive internal tagging strategy to study the organization and function of cytoskeletal proteins."
     }
   ]
 }

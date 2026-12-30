@@ -59,3 +59,24 @@ def test_does_not_oversplit_single_fluorescence_panel():
     fl = generate_microscopy_panel(77, h=340, w=380, style="fluorescence")
     out = segment_image_into_panels(_make_extracted(fl), AuditConfig())
     assert len(out) == 1
+
+
+def test_segments_t_junction_pinwheel_composite_figure():
+    """Pinwheel / T-junction layouts block full-span guillotine cuts and require connected-component splitting."""
+    import numpy as np
+
+    canvas = np.full((640, 760, 3), 255, dtype=np.uint8)
+    # Left top: 2 small microscopy panels; Right tall panel spanning top+middle; Bottom wide panel spanning left+middle
+    p1 = generate_microscopy_panel(101, h=180, w=200, style="histology")
+    p2 = generate_microscopy_panel(102, h=180, w=200, style="histology")
+    tall_right = generate_microscopy_panel(103, h=390, w=240, style="fluorescence")
+    wide_bottom = generate_microscopy_panel(104, h=180, w=460, style="histology")
+
+    canvas[20:200, 20:220] = p1
+    canvas[220:400, 20:220] = p2
+    canvas[20:410, 250:490] = tall_right  # spans across p1 & p2 vertically
+    canvas[430:610, 20:480] = wide_bottom  # spans across left & middle horizontally
+    canvas[20:610, 510:740] = generate_microscopy_panel(105, h=590, w=230, style="fluorescence")
+
+    out = segment_image_into_panels(_make_extracted(canvas), AuditConfig())
+    assert len(out) >= 5

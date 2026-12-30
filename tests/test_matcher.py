@@ -104,3 +104,24 @@ def test_suppresses_legitimate_same_figure_fluorescence_channel_split():
     # Opting into --include-multichannel surfaces it
     cfg_inc = AuditConfig(include_multichannel_splits=True)
     assert verify_panel_pair(pa, fa, pb, fb, cfg_inc, 1) is not None
+
+
+def test_suppresses_legitimate_same_figure_zoom_inset():
+    """Unrotated same-figure magnified zoom-in inset should be suppressed by default."""
+    import cv2
+
+    cfg = AuditConfig()
+    overview = generate_microscopy_panel(622, h=420, w=460, style="histology")
+    crop = overview[80:290, 100:330]
+    zoomed = cv2.resize(crop, (460, 420), interpolation=cv2.INTER_LINEAR)
+
+    pa = _make_panel(overview, "fig2::P1")
+    pb = _make_panel(zoomed, "fig2::P2")
+    pa.image_id = "paper::p4_img1"
+    pb.image_id = "paper::p4_img1"
+
+    fa = extract_panel_features(pa, cfg)
+    fb = extract_panel_features(pb, cfg)
+
+    assert verify_panel_pair(pa, fa, pb, fb, cfg, 1) is None
+    assert verify_panel_pair(pa, fa, pb, fb, AuditConfig(include_zoom_insets=True), 1) is not None

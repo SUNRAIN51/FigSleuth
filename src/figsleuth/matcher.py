@@ -11,6 +11,8 @@ Key anti-false-positive safeguards:
 from __future__ import annotations
 
 import math
+import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import cv2
@@ -399,6 +401,30 @@ def _is_legitimate_multichannel_fluorescence(
     return l1_diff >= 0.14 or channel_drop
 
 
+def _is_legitimate_same_figure_zoom_inset(
+    panel_a: Panel,
+    panel_b: Panel,
+    fit: _GeoFit,
+    overlap_ratio: float,
+) -> bool:
+    """Detect legitimate same-figure magnified zoom-in inset panels (unrotated, unflipped, strong scale jump).
+
+    In cell biology and spatial transcriptomics figures, authors routinely show an overview
+    field alongside a 1.5x-4x magnified inset box of the same region inside the same figure.
+    """
+    if panel_a.image_id != panel_b.image_id:
+        return False
+    if fit.flipped:
+        return False
+    norm_rot = abs(((fit.rotation_deg + 180.0) % 360.0) - 180.0)
+    if norm_rot > 4.5:
+        return False
+    avg_scale = 0.5 * (fit.scale_x + fit.scale_y)
+    # Require clear magnification/minification ratio (not 1:1 reuse) and partial overview overlap
+    is_zoom = avg_scale <= 0.70 or avg_scale >= 1.45
+    return is_zoom and overlap_ratio <= 0.72
+
+
 def verify_panel_pair(
     panel_a: Panel,
     feat_a: PanelFeatures,
@@ -457,6 +483,12 @@ def verify_panel_pair(
         feat_a, feat_b, best_fit
     )
     if overlap_ratio < 0.05:
+        return None
+
+    # Suppress legitimate same-figure magnified zoom-in insets unless explicitly enabled
+    if not config.include_zoom_insets and _is_legitimate_same_figure_zoom_inset(
+        panel_a, panel_b, best_fit, overlap_ratio
+    ):
         return None
 
     # Extra-strict anti-FP gating for low-texture Western blots
@@ -619,23 +651,46 @@ def find_cross_panel_matches(
                     seen_pairs.add((a, b))
                     pair_indices.append((a, b))
 
+    workers = config.max_workers if config.max_workers > 0 else min(8, os.cpu_count() or 1)
     findings: list[MatchFinding] = []
-    for i, j in pair_indices:
-        pa, pb = eligible[i], eligible[j]
-        res = verify_panel_pair(
-            pa,
-            features[pa.panel_id],
-            pb,
-            features[pb.panel_id],
-            config=config,
-            finding_idx=len(findings) + 1,
-        )
-        if res is not None:
-            findings.append(res)
 
-    # Sort by severity (HIGH first), then forensic score descending
+    if workers <= 1 or len(pair_indices) < 24:
+        for i, j in pair_indices:
+            pa, pb = eligible[i], eligible[j]
+            res = verify_panel_pair(
+                pa,
+                features[pa.panel_id],
+                pb,
+                features[pb.panel_id],
+                config=config,
+                finding_idx=len(findings) + 1,
+            )
+            if res is not None:
+                findings.append(res)
+    else:
+        def _eval_pair(pair: tuple[int, int]) -> MatchFinding | None:
+            i, j = pair
+            pa, pb = eligible[i], eligible[j]
+            return verify_panel_pair(
+                pa,
+                features[pa.panel_id],
+                pb,
+                features[pb.panel_id],
+                config=config,
+                finding_idx=0,
+            )
+
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for res in ex.map(_eval_pair, pair_indices):
+                if res is not None:
+                    findings.append(res)
+
+    # Sort deterministically by severity (HIGH first), then forensic score, inliers, and panel IDs
     sev_order = {Severity.HIGH: 2, Severity.MEDIUM: 1, Severity.LOW: 0}
-    findings.sort(key=lambda f: (sev_order[f.severity], f.score, f.inliers), reverse=True)
+    findings.sort(
+        key=lambda f: (sev_order[f.severity], f.score, f.inliers, f.panel_a_id, f.panel_b_id),
+        reverse=True,
+    )
     for idx, f in enumerate(findings, start=1):
         f.finding_id = f"M-{idx:03d}"
     return findings

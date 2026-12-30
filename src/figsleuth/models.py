@@ -172,7 +172,10 @@ class AuditConfig:
     max_panel_side: int = 1024
     include_charts: bool = False
     include_multichannel_splits: bool = False
+    include_zoom_insets: bool = False
+    suppress_text_keypoints: bool = True
     enable_copy_move: bool = False
+    max_workers: int = 0  # 0 = auto (min(8, os.cpu_count()))
     min_severity: Severity = Severity.MEDIUM
     # Geometric thresholds
     min_inliers_medium: int = 12

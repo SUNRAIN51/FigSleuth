@@ -60,3 +60,14 @@ def test_classifies_blank_as_low_info():
     blank = np.full((200, 200, 3), 250, dtype=np.uint8)
     p = classify_panel_modality(_wrap(blank))
     assert p.modality == ModalityClass.LOW_INFO
+
+
+def test_classifies_rotated_axis_text_label_as_chart():
+    import cv2
+
+    canvas = np.full((260, 120, 3), 255, dtype=np.uint8)
+    cv2.putText(canvas, "Relative", (8, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 0, 0), 3, cv2.LINE_AA)
+    cv2.putText(canvas, "Level", (14, 150), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 0, 0), 3, cv2.LINE_AA)
+    cv2.putText(canvas, "(% Ctrl)", (6, 220), cv2.FONT_HERSHEY_SIMPLEX, 0.80, (0, 0, 0), 3, cv2.LINE_AA)
+    p = classify_panel_modality(_wrap(canvas))
+    assert p.modality == ModalityClass.CHART_OR_DIAGRAM

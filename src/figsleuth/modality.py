@@ -36,6 +36,9 @@ def classify_panel_modality(panel: Panel) -> Panel:
     hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)
 
     white_ratio = float(np.mean(gray >= 242))
+    bright_text_bg = float(np.mean(gray >= 225))
+    dark_ink_ratio = float(np.mean(gray <= 80))
+    midtone_ratio = float(np.mean((gray > 80) & (gray < 225)))
     near_black_ratio = float(np.mean(gray <= 15))
     mean_sat = float(np.mean(hsv[:, :, 1]))
     std_gray = float(np.std(gray))
@@ -89,6 +92,9 @@ def classify_panel_modality(panel: Panel) -> Panel:
 
     metrics = {
         "white_ratio": white_ratio,
+        "bright_text_bg": bright_text_bg,
+        "dark_ink_ratio": dark_ink_ratio,
+        "midtone_ratio": midtone_ratio,
         "near_black_ratio": near_black_ratio,
         "mean_sat": mean_sat,
         "std_gray": std_gray,
@@ -107,8 +113,16 @@ def classify_panel_modality(panel: Panel) -> Panel:
         modality = ModalityClass.LOW_INFO
         conf = 0.95
     elif (
+        # Pure black-on-white printed text labels (e.g. rotated Y-axis titles, legends, tables)
+        (
+            mean_sat < 12.0
+            and bright_text_bg >= 0.40
+            and dark_ink_ratio >= 0.10
+            and (bright_text_bg + dark_ink_ratio) >= 0.72
+            and midtone_ratio <= 0.28
+        )
         # Classic vector plot / bar chart / line graph / schematic on white background
-        (white_ratio >= 0.56 and top3_gray_mass >= 0.72 and soft_texture_ratio < 0.24)
+        or (white_ratio >= 0.56 and top3_gray_mass >= 0.72 and soft_texture_ratio < 0.24)
         or (white_ratio >= 0.48 and hv_lines >= 4 and soft_texture_ratio < 0.22 and fg_entropy < 3.6)
         or (white_ratio >= 0.65 and sharp_edge_ratio > soft_texture_ratio * 0.45 and soft_texture_ratio < 0.18)
         # Colored vector illustrations / BioRender cartoons / dot plots (flat solid fills + crisp outlines, non-dark)

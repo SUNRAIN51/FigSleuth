@@ -187,6 +187,66 @@ def _strip_caption_bands(
     return _trim_box(rgb, fg, (x0, y0, x1, y1))
 
 
+def _connected_component_split(
+    rgb: np.ndarray,
+    gray: np.ndarray,
+    fg: np.ndarray,
+    box: tuple[int, int, int, int],
+    polarity: str,
+    min_panel_dim: int,
+) -> list[tuple[int, int, int, int]]:
+    """Break T-junction / pinwheel composite figures that guillotine cuts cannot separate.
+
+    Uses connected components on the foreground mask (strictly on light/mixed backgrounds)
+    to extract solid rectangular photographic sub-panels (>= min_panel_dim with >= 45% fill),
+    then recursively refines each extracted block along internal white gutters.
+    """
+    if polarity == "dark":
+        return [box]
+    x0, y0, x1, y1 = box
+    h, w = y1 - y0, x1 - x0
+    if max(h, w) < max(420, min_panel_dim * 4):
+        return [box]
+
+    fg_sub = fg[y0:y1, x0:x1].astype(np.uint8)
+    num_labels, _, stats, _ = cv2.connectedComponentsWithStats(fg_sub, connectivity=4)
+    if num_labels <= 2:
+        return [box]
+
+    min_area = float(min_panel_dim * min_panel_dim) * 0.55
+    parent_area = float(h * w)
+    extracted_boxes: list[tuple[int, int, int, int]] = []
+    for label_id in range(1, num_labels):
+        cx = int(stats[label_id, cv2.CC_STAT_LEFT])
+        cy = int(stats[label_id, cv2.CC_STAT_TOP])
+        cw = int(stats[label_id, cv2.CC_STAT_WIDTH])
+        ch = int(stats[label_id, cv2.CC_STAT_HEIGHT])
+        area = float(stats[label_id, cv2.CC_STAT_AREA])
+        if cw < min_panel_dim or ch < min_panel_dim:
+            continue
+        if area < min_area:
+            continue
+        # Ignore a single giant connected component covering nearly the whole box
+        if (cw * ch) > 0.90 * parent_area:
+            continue
+        fill_ratio = area / max(float(cw * ch), 1.0)
+        # Keep genuine solid image panels or composite grids, skip sparse text/border fragments
+        if fill_ratio < 0.38:
+            continue
+        extracted_boxes.append((x0 + cx, y0 + cy, x0 + cx + cw, y0 + cy + ch))
+
+    if len(extracted_boxes) < 2:
+        return [box]
+
+    # Refine each extracted component recursively (e.g., an internal grid inside Panel E)
+    refined: list[tuple[int, int, int, int]] = []
+    for cb in extracted_boxes:
+        refined.extend(
+            _recursive_split(rgb, gray, fg, cb, polarity, min_panel_dim, depth=1)
+        )
+    return refined
+
+
 def _recursive_split(
     rgb: np.ndarray,
     gray: np.ndarray,
@@ -196,7 +256,7 @@ def _recursive_split(
     min_panel_dim: int,
     depth: int = 0,
 ) -> list[tuple[int, int, int, int]]:
-    """Recursively split a figure box along clean horizontal/vertical gutters."""
+    """Recursively split a figure box along clean horizontal/vertical gutters, with T-junction fallback."""
     box = _trim_box(rgb, fg, box)
     x0, y0, x1, y1 = box
     h, w = y1 - y0, x1 - x0
@@ -210,6 +270,8 @@ def _recursive_split(
     v_runs = _find_gutter_runs(gray_sub, fg_sub, axis=1, polarity=polarity, min_panel_dim=min_panel_dim)
 
     if not h_runs and not v_runs:
+        if depth <= 2:
+            return _connected_component_split(rgb, gray, fg, box, polarity, min_panel_dim)
         return [box]
 
     # Prefer the axis with stronger/wider gutters (breaks grid layouts cleanly first)
@@ -273,8 +335,34 @@ def segment_image_into_panels(
         min_panel_dim=config.min_panel_dim,
     )
 
+    # Deduplicate identical or nested/overlapping boxes (keep finer leaf sub-panels over giant containers)
+    deduped_boxes: list[tuple[int, int, int, int]] = []
+    # Sort smaller area first so leaf panels win over duplicate/enclosing boxes
+    sorted_raw = sorted(
+        raw_boxes,
+        key=lambda b: (b[2] - b[0]) * (b[3] - b[1]),
+    )
+    for box in sorted_raw:
+        bx0, by0, bx1, by1 = box
+        b_area = max(1, (bx1 - bx0) * (by1 - by0))
+        skip = False
+        for ex0, ey0, ex1, ey1 in deduped_boxes:
+            ix0, iy0 = max(bx0, ex0), max(by0, ey0)
+            ix1, iy1 = min(bx1, ex1), min(by1, ey1)
+            inter = max(0, ix1 - ix0) * max(0, iy1 - iy0)
+            if inter == 0:
+                continue
+            e_area = max(1, (ex1 - ex0) * (ey1 - ey0))
+            iou = inter / float(b_area + e_area - inter)
+            overlap_smaller = inter / float(min(b_area, e_area))
+            if iou >= 0.55 or overlap_smaller >= 0.72:
+                skip = True
+                break
+        if not skip:
+            deduped_boxes.append(box)
+
     panels: list[Panel] = []
-    for idx, box in enumerate(raw_boxes, start=1):
+    for idx, box in enumerate(deduped_boxes, start=1):
         refined = _strip_caption_bands(rgb, fg, box, config.min_panel_dim)
         x0, y0, x1, y1 = refined
         pw, ph = x1 - x0, y1 - y0

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -41,12 +43,22 @@ def audit_paths(
     files, extracted_images = ingest_paths(paths, cfg, warnings=warnings)
     t_ingest = time.perf_counter()
 
-    panels: list[Panel] = []
-    for img in extracted_images:
-        img_panels = segment_image_into_panels(img, cfg)
-        for panel in img_panels:
+    workers = cfg.max_workers if cfg.max_workers > 0 else min(8, os.cpu_count() or 1)
+
+    def _seg_and_classify(img):
+        sub = segment_image_into_panels(img, cfg)
+        for panel in sub:
             classify_panel_modality(panel)
-            panels.append(panel)
+        return sub
+
+    panels: list[Panel] = []
+    if workers <= 1 or len(extracted_images) < 3:
+        for img in extracted_images:
+            panels.extend(_seg_and_classify(img))
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for sub_panels in ex.map(_seg_and_classify, extracted_images):
+                panels.extend(sub_panels)
     t_segment = time.perf_counter()
 
     modality_counts = Counter(p.modality.value for p in panels)
@@ -56,10 +68,19 @@ def audit_paths(
         else {ModalityClass.BIO_PHOTO, ModalityClass.WESTERN_BLOT}
     )
 
+    eligible_panels = [p for p in panels if p.modality in eligible_modalities]
     features: dict[str, PanelFeatures] = {}
-    for p in panels:
-        if p.modality in eligible_modalities:
+    if workers <= 1 or len(eligible_panels) < 4:
+        for p in eligible_panels:
             features[p.panel_id] = extract_panel_features(p, cfg)
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for p, feat in zip(
+                eligible_panels,
+                ex.map(lambda pan: extract_panel_features(pan, cfg), eligible_panels),
+                strict=True,
+            ):
+                features[p.panel_id] = feat
     t_features = time.perf_counter()
 
     matches = find_cross_panel_matches(panels, features, cfg)
