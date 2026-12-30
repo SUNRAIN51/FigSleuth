@@ -282,14 +282,32 @@ def export_html_report(
 
   <div class="tab-pane active" id="{fid}-blink">
     <div class="blink-controls">
-      <label>Panel A &larr; <input type="range" min="0" max="100" value="50" id="{fid}-slider" oninput="setOpacity('{fid}', this.value)"> &rarr; Warped Panel B (<span id="{fid}-pct">50%</span>)</label>
+      <div class="mode-group">
+        <button class="ctrl-btn mode-btn active" id="{fid}-mode-fade" onclick="setCompareMode('{fid}','fade')">Opacity / Blink</button>
+        <button class="ctrl-btn mode-btn" id="{fid}-mode-wipe" onclick="setCompareMode('{fid}','wipe')">Curtain Split Wipe</button>
+      </div>
+      <label class="slider-wrap"><span id="{fid}-slider-left">Panel A</span> &larr; <input type="range" min="0" max="100" value="50" id="{fid}-slider" oninput="handleSlider('{fid}', this.value)"> &rarr; <span id="{fid}-slider-right">Warped B</span> (<span id="{fid}-pct">50%</span>)</label>
       <button class="ctrl-btn" id="{fid}-blink-btn" onclick="toggleBlink('{fid}')">&#9654; Auto-Blink</button>
-      <button class="ctrl-btn" onclick="setOpacity('{fid}', 0)">Show A</button>
-      <button class="ctrl-btn" onclick="setOpacity('{fid}', 100)">Show Warped B</button>
+      <select class="ctrl-select" id="{fid}-speed" onchange="updateBlinkSpeed('{fid}')" title="Blink interval">
+        <option value="350">Fast (0.35s)</option>
+        <option value="600" selected>Medium (0.6s)</option>
+        <option value="1000">Slow (1.0s)</option>
+      </select>
+      <button class="ctrl-btn" onclick="manualShow('{fid}', 0)">Show A</button>
+      <button class="ctrl-btn" onclick="manualShow('{fid}', 100)">Show Warped B</button>
     </div>
-    <div class="blink-stage">
-      <img src="{b64_a}" alt="Panel A" class="blink-base" />
-      <img src="{b64_wb}" alt="Warped Panel B" class="blink-overlay" id="{fid}-overlay" style="opacity:0.50;" />
+    <div class="blink-layout">
+      <div class="blink-stage mode-fade" id="{fid}-stage" data-layer="blend">
+        <div class="blink-hud hud-blend" id="{fid}-hud">&#9680; BLEND: 50% Panel A / 50% Warped B</div>
+        <img src="{b64_a}" alt="Panel A" class="blink-base" />
+        <img src="{b64_wb}" alt="Warped Panel B" class="blink-overlay" id="{fid}-overlay" style="opacity:0.50;" />
+        <div class="wipe-line" id="{fid}-wipe-line" style="left:50%;"></div>
+      </div>
+      <aside class="orig-ref">
+        <div class="orig-ref-title"><span class="dot dot-red"></span>Original Panel B (Before Alignment)</div>
+        <img src="{b64_ann_b}" alt="Original unwarped Panel B" />
+        <div class="orig-ref-note">Transform applied to align B &rarr; A:<br /><b>{html.escape(m.transform_label)}</b><br />If cells stay locked still during Auto-Blink while the frame flashes Green &harr; Red, the aligned regions match pixel-for-pixel.</div>
+      </aside>
     </div>
   </div>
 
@@ -411,13 +429,29 @@ def export_html_report(
   .tab-btn.active {{ background: var(--surface2); color: #fff; border-color: var(--border); }}
   .tab-pane {{ display: none; }}
   .tab-pane.active {{ display: block; }}
-  .blink-controls {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; font-size: 0.85rem; }}
-  .blink-controls input[type=range] {{ width: 220px; vertical-align: middle; accent-color: var(--cyan); }}
-  .ctrl-btn {{ background: var(--surface2); color: var(--text); border: 1px solid var(--border); padding: 5px 11px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; }}
-  .ctrl-btn.blinking {{ border-color: var(--cyan); background: rgba(56, 189, 248, 0.2); }}
-  .blink-stage {{ position: relative; display: inline-block; max-width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #000; }}
+  .blink-controls {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; font-size: 0.84rem; }}
+  .mode-group {{ display: inline-flex; gap: 4px; background: #0a0f1d; padding: 3px; border-radius: 8px; border: 1px solid var(--border); }}
+  .mode-btn.active {{ background: rgba(56, 189, 248, 0.2); border-color: var(--cyan); color: #fff; }}
+  .slider-wrap {{ display: inline-flex; align-items: center; gap: 6px; }}
+  .blink-controls input[type=range] {{ width: 185px; vertical-align: middle; accent-color: var(--cyan); }}
+  .ctrl-btn, .ctrl-select {{ background: var(--surface2); color: var(--text); border: 1px solid var(--border); padding: 5px 11px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; }}
+  .ctrl-btn.blinking {{ border-color: var(--cyan); background: rgba(56, 189, 248, 0.22); color: #fff; }}
+  .blink-layout {{ display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }}
+  .blink-stage {{ position: relative; display: inline-block; max-width: 100%; border-radius: 10px; overflow: hidden; border: 3px solid var(--cyan); background: #000; transition: border-color 0.12s ease; }}
+  .blink-stage[data-layer="a"] {{ border-color: var(--green); box-shadow: 0 0 16px rgba(34, 197, 94, 0.35); }}
+  .blink-stage[data-layer="b"] {{ border-color: var(--red); box-shadow: 0 0 16px rgba(244, 63, 94, 0.35); }}
+  .blink-hud {{ position: absolute; top: 10px; left: 10px; z-index: 4; padding: 4px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.02em; backdrop-filter: blur(6px); pointer-events: none; }}
+  .hud-a {{ background: rgba(20, 83, 45, 0.88); color: #bbf7d0; border: 1px solid var(--green); }}
+  .hud-b {{ background: rgba(136, 19, 55, 0.88); color: #fecdd3; border: 1px solid var(--red); }}
+  .hud-blend {{ background: rgba(15, 23, 42, 0.86); color: #bae6fd; border: 1px solid var(--cyan); }}
   .blink-base {{ display: block; max-width: 100%; max-height: 460px; width: auto; height: auto; }}
   .blink-overlay {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }}
+  .wipe-line {{ display: none; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--cyan); box-shadow: 0 0 8px rgba(56, 189, 248, 0.9); z-index: 3; pointer-events: none; }}
+  .blink-stage.mode-wipe .wipe-line {{ display: block; }}
+  .orig-ref {{ flex: 0 1 260px; background: #0a0f1d; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 0.79rem; color: var(--muted); }}
+  .orig-ref-title {{ font-weight: 600; color: var(--text); margin-bottom: 8px; }}
+  .orig-ref img {{ display: block; max-width: 100%; max-height: 220px; margin: 0 auto 8px; border-radius: 6px; }}
+  .orig-ref-note {{ line-height: 1.45; }}
   .side-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }}
   .side-grid figure {{ margin: 0; background: #0a0f1d; border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }}
   .side-grid figcaption {{ font-size: 0.82rem; color: var(--muted); margin-bottom: 8px; }}
@@ -471,8 +505,22 @@ def export_html_report(
 <script>
 const REPORT_DATA = {report_json_escaped};
 const BLINK_TIMERS = {{}};
+const COMPARE_MODES = {{}};
+
+function stopBlink(fid) {{
+  if (BLINK_TIMERS[fid]) {{
+    clearInterval(BLINK_TIMERS[fid]);
+    delete BLINK_TIMERS[fid];
+  }}
+  const btn = document.getElementById(fid + '-blink-btn');
+  if (btn) {{
+    btn.classList.remove('blinking');
+    btn.innerHTML = '&#9654; Auto-Blink';
+  }}
+}}
 
 function switchTab(fid, tab, btn) {{
+  if (tab !== 'blink') stopBlink(fid);
   const card = btn.closest('.card');
   card.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   card.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
@@ -480,30 +528,101 @@ function switchTab(fid, tab, btn) {{
   document.getElementById(fid + '-' + tab).classList.add('active');
 }}
 
-function setOpacity(fid, val) {{
-  const v = Number(val);
-  document.getElementById(fid + '-overlay').style.opacity = (v / 100).toFixed(2);
+function setCompareMode(fid, mode) {{
+  stopBlink(fid);
+  COMPARE_MODES[fid] = mode;
+  const stage = document.getElementById(fid + '-stage');
+  const ov = document.getElementById(fid + '-overlay');
+  document.getElementById(fid + '-mode-fade').classList.toggle('active', mode === 'fade');
+  document.getElementById(fid + '-mode-wipe').classList.toggle('active', mode === 'wipe');
+  stage.classList.toggle('mode-fade', mode === 'fade');
+  stage.classList.toggle('mode-wipe', mode === 'wipe');
+  if (mode === 'wipe') {{
+    ov.style.opacity = '1';
+    applySliderVisual(fid, 50);
+  }} else {{
+    ov.style.clipPath = 'none';
+    applySliderVisual(fid, 50);
+  }}
+}}
+
+function applySliderVisual(fid, val) {{
+  const v = Math.max(0, Math.min(100, Number(val)));
+  const mode = COMPARE_MODES[fid] || 'fade';
+  const ov = document.getElementById(fid + '-overlay');
+  const stage = document.getElementById(fid + '-stage');
+  const hud = document.getElementById(fid + '-hud');
+  const wipe = document.getElementById(fid + '-wipe-line');
   document.getElementById(fid + '-slider').value = v;
   document.getElementById(fid + '-pct').textContent = v + '%';
+
+  if (mode === 'wipe') {{
+    ov.style.opacity = '1';
+    ov.style.clipPath = 'inset(0 0 0 ' + v + '%)';
+    wipe.style.left = v + '%';
+    stage.dataset.layer = 'blend';
+    hud.className = 'blink-hud hud-blend';
+    hud.textContent = 'CURTAIN WIPE: Left = Panel A | Right = Warped B (' + v + '%)';
+  }} else {{
+    ov.style.clipPath = 'none';
+    ov.style.opacity = (v / 100).toFixed(2);
+    if (v <= 2) {{
+      stage.dataset.layer = 'a';
+      hud.className = 'blink-hud hud-a';
+      hud.innerHTML = '&#9679; PANEL A (Original)';
+    }} else if (v >= 98) {{
+      stage.dataset.layer = 'b';
+      hud.className = 'blink-hud hud-b';
+      hud.innerHTML = '&#9679; WARPED PANEL B (Aligned)';
+    }} else {{
+      stage.dataset.layer = 'blend';
+      hud.className = 'blink-hud hud-blend';
+      hud.innerHTML = '&#9680; BLEND: ' + (100 - v) + '% Panel A / ' + v + '% Warped B';
+    }}
+  }}
+}}
+
+function handleSlider(fid, val) {{
+  stopBlink(fid);
+  applySliderVisual(fid, val);
+}}
+
+function manualShow(fid, val) {{
+  if ((COMPARE_MODES[fid] || 'fade') !== 'fade') {{
+    setCompareMode(fid, 'fade');
+  }}
+  stopBlink(fid);
+  applySliderVisual(fid, val);
+}}
+
+function _startBlinkInterval(fid) {{
+  const ms = Number(document.getElementById(fid + '-speed')?.value || 600);
+  let showB = true;
+  applySliderVisual(fid, 100);
+  BLINK_TIMERS[fid] = setInterval(() => {{
+    showB = !showB;
+    applySliderVisual(fid, showB ? 100 : 0);
+  }}, ms);
+}}
+
+function updateBlinkSpeed(fid) {{
+  if (!BLINK_TIMERS[fid]) return;
+  clearInterval(BLINK_TIMERS[fid]);
+  _startBlinkInterval(fid);
 }}
 
 function toggleBlink(fid) {{
-  const btn = document.getElementById(fid + '-blink-btn');
   if (BLINK_TIMERS[fid]) {{
-    clearInterval(BLINK_TIMERS[fid]);
-    delete BLINK_TIMERS[fid];
-    btn.classList.remove('blinking');
-    btn.innerHTML = '&#9654; Auto-Blink';
+    stopBlink(fid);
     return;
   }}
-  let showB = true;
+  if ((COMPARE_MODES[fid] || 'fade') !== 'fade') {{
+    setCompareMode(fid, 'fade');
+  }}
+  const btn = document.getElementById(fid + '-blink-btn');
   btn.classList.add('blinking');
   btn.innerHTML = '&#9724; Stop Blink';
-  setOpacity(fid, 100);
-  BLINK_TIMERS[fid] = setInterval(() => {{
-    showB = !showB;
-    setOpacity(fid, showB ? 100 : 0);
-  }}, 550);
+  _startBlinkInterval(fid);
 }}
 
 function filterCards(mode, btn) {{
